@@ -300,6 +300,16 @@ pub const SETTINGS: &[SettingDef] = &[
         default: "on",
         connected: true,
     },
+    SettingDef {
+        id: "lan",
+        page: Page::General,
+        group: "LAN",
+        title: "LAN races",
+        info: "On, the game gets a network adaptor and Arcade > Multi-LAN Race works (Spec II shows that menu too). The memory card gets a network configuration named GT4Recomp LAN. PCs on the same network find each other; for PCs in different homes, install Tailscale on both and the launcher finds them. Off, the game has no adaptor, as the original.",
+        kind: TOGGLE,
+        default: "off",
+        connected: true,
+    },
 ];
 
 /// Settings that earlier launchers stored and that are now fixed (owner, 2026-10-21). A value of one of these in

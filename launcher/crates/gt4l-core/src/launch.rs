@@ -493,7 +493,27 @@ fn flag(on: bool) -> String {
 ///   the geometry-correct Hor+ widening, to compare roundness. It is not a setting and no row writes it.
 /// - `GT4_AUDIO_LATENCY_MS` (TASK-156, 20..500): the audio queue target, for Proton and SteamOS players whose sound
 ///   crackles (Steam launch options); the game keeps its default and says so for any other value.
-pub const PASSED_THROUGH: &[&str] = &["GT4_ASPECT_FOV_EXTRA", "GT4_AUDIO_LATENCY_MS"];
+/// - `GT4_NET_PORT`, `GT4_NET_PEER(S)`, `GT4_NET_MAC`, `GT4_NET_DISCOVERY` (fork, online): the virtual network
+///   adaptor's UDP port, extra peers (host[:port] list) besides the ones the launcher finds, a MAC override and the local
+///   network broadcast (`0` turns it off); `GT4_NET_TRACE`, `GT4_NET_SYNC_WATCH` trace it; `GT4_NET_RECV_PATCH=0` and
+///   `GT4_NET_SYNC_FIX=0` turn its two LAN fixes off for A/B tests. The LAN switch itself sets `GT4_NET` (`lan.rs`).
+/// - `GT4_HALT_DUMP` (fork): the forensic dump at a halt (threads, registers, stack), off unless set; `PS2_DUMP=<file>`
+///   writes EE, IOP and SPU2 memory to that file when the game stops.
+pub const PASSED_THROUGH: &[&str] = &[
+    "GT4_ASPECT_FOV_EXTRA",
+    "GT4_AUDIO_LATENCY_MS",
+    "GT4_NET_PORT",
+    "GT4_NET_PEER",
+    "GT4_NET_PEERS",
+    "GT4_NET_MAC",
+    "GT4_NET_DISCOVERY",
+    "GT4_NET_TRACE",
+    "GT4_NET_SYNC_WATCH",
+    "GT4_NET_RECV_PATCH",
+    "GT4_NET_SYNC_FIX",
+    "GT4_HALT_DUMP",
+    "PS2_DUMP",
+];
 
 /// Whether an inherited variable must be removed for the game process.
 pub fn is_scrubbed(name: &str) -> bool {

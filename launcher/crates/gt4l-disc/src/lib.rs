@@ -10,6 +10,7 @@ pub mod pins;
 pub mod setup;
 pub mod spec2;
 pub mod spec2_elf;
+pub mod spec2_lan;
 pub mod spec2_pins;
 pub mod testing;
 

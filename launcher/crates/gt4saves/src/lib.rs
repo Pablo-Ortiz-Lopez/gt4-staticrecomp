@@ -5,6 +5,7 @@
 //! * [`psu`]: single-save `.psu` files.
 //! * [`folder`]: the folder form of an item (save or replay) in the user data folder.
 //! * [`library`]: Saves/, Replays/ and backups/ with import, export, activate, build and harvest.
+//! * [`netcnf`]: the ready-made network configuration for LAN races (fork).
 //! * [`migration`]: the one-time copy of the old AppData library to `Documents\Gran Turismo 4`.
 
 pub mod card;
@@ -13,6 +14,7 @@ pub mod folder;
 pub mod library;
 pub mod migration;
 pub mod names;
+pub mod netcnf;
 pub mod psu;
 
 pub use card::{Card, CardError, DirEntry, Node};
