@@ -82,7 +82,7 @@ fn encode(ffmpeg: &Path, video: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// Converts the course movies of `image` that Spec II cannot play into `folder` (one `<course>.pss` each; a movie
-/// already there is kept): all of them, or with `only` those it names (`spec2_movies::movies_needed`). `progress` gets (done, total) after each movie. A movie is written under a temporary name
+/// already there is kept): all of them, or with `only` those it names (`spec2_movies::DiscGives::movies`). `progress` gets (done, total) after each movie. A movie is written under a temporary name
 /// and renamed when whole, so a stopped conversion never leaves a broken movie.
 pub fn convert(
     image: &Path,

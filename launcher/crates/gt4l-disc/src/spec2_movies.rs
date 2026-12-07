@@ -106,24 +106,53 @@ fn spec2_courses(spec2: &Path) -> Result<(BTreeSet<String>, BTreeSet<String>), S
     Ok((courses, present))
 }
 
-/// The course movies of `disc` that Spec II would take from it: the movies of courses Spec II has none for and that no
-/// source in `before` (the sources ahead of it, in the overlay's order) gives. Used to convert only those of a PAL disc
-/// (`pal_movies::convert`): a Tourist Trophy disc after a PAL Gran Turismo 4 gives only `valencia`.
-pub fn movies_needed(spec2: &Path, before: &[PathBuf], disc: &Path) -> Result<BTreeSet<String>, String> {
-    let (courses, present) = spec2_courses(spec2)?;
+/// The movies an asset disc gives the games, given the sources ahead of it (`before`, in the overlays' order): each thing comes
+/// from the first source that has it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DiscGives {
+    /// The PAL opening (both games, with "PAL opening and music").
+    pub opening: bool,
+    /// The course movies Spec II takes from it (`None` without a Spec II image to compare with).
+    pub courses: Option<BTreeSet<String>>,
+}
+
+impl DiscGives {
+    /// The movies of the disc that are used: the course movies and the opening. Those of a PAL disc are converted
+    /// (`pal_movies::convert`); the rest of its movies are left alone.
+    pub fn movies(&self) -> BTreeSet<String> {
+        let mut movies = self.courses.clone().unwrap_or_default();
+        if self.opening {
+            movies.insert(INTRO_MOVIE.to_string());
+        }
+        movies
+    }
+}
+
+/// What `disc` gives (see [`DiscGives`]). A Tourist Trophy disc after a Gran Turismo 4 gives Spec II only `valencia`;
+/// alone with Spec II, all its course movies.
+pub fn disc_gives(spec2: Option<&Path>, before: &[PathBuf], disc: &Path) -> Result<DiscGives, String> {
     let earlier: Vec<SourceDisc> = before.iter().filter_map(|path| SourceDisc::open(path).ok()).collect();
     let this = SourceDisc::open(disc)?;
-    let mut needed = BTreeSet::new();
-    for code in courses.iter().filter(|code| !present.contains(&format!("{code}.pss"))) {
-        let names = movie_names(code);
-        if earlier.iter().any(|source| names.iter().any(|name| source.movies.contains_key(name))) {
-            continue;
+    let has = |name: &str| this.movies.contains_key(name) || this.other.contains_key(name);
+    let opening = has(INTRO_MOVIE) && !earlier.iter().any(|source| source.movies.contains_key(INTRO_MOVIE));
+    let courses = match spec2 {
+        None => None,
+        Some(spec2) => {
+            let (courses, present) = spec2_courses(spec2)?;
+            let mut needed = BTreeSet::new();
+            for code in courses.iter().filter(|code| !present.contains(&format!("{code}.pss"))) {
+                let names = movie_names(code);
+                if earlier.iter().any(|source| names.iter().any(|name| source.movies.contains_key(name))) {
+                    continue;
+                }
+                if let Some(name) = names.iter().find(|name| has(name)) {
+                    needed.insert(name.clone());
+                }
+            }
+            Some(needed)
         }
-        if let Some(name) = names.iter().find(|name| this.movies.contains_key(*name) || this.other.contains_key(*name)) {
-            needed.insert(name.clone());
-        }
-    }
-    Ok(needed)
+    };
+    Ok(DiscGives { opening, courses })
 }
 
 /// What an overlay adds: the courses that get a movie and the GT4 movies read for them.

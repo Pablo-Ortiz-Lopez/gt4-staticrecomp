@@ -138,7 +138,10 @@
             }
             converting[disc.path] = button;
             button.disabled = true;
-            button.textContent = GT4.t("games.asset_converting", { done: 0, total: disc.other_format_movies });
+            button.textContent = GT4.t("games.asset_converting", {
+              done: 0,
+              total: typeof disc.unconverted_movies === "number" ? disc.unconverted_movies : disc.other_format_movies
+            });
             GT4.backend.call("asset_discs_convert", { path: disc.path }).then(function (view) {
               delete converting[disc.path];
               GT4.ui.toast(GT4.t("games.asset_convert_done"));
@@ -154,13 +157,30 @@
       button.disabled = !ffmpegFound;
       return button;
     }
+    // Whether a disc has movies to convert: the ones the games will use from it that are not converted yet (the launcher
+    // counts them given the discs ahead of it), or, when it could not, any PAL movie not converted.
+    function needsConverting(disc) {
+      if (!disc.ok) {
+        return false;
+      }
+      if (typeof disc.unconverted_movies === "number") {
+        return disc.unconverted_movies > 0;
+      }
+      return disc.other_format_movies > (disc.converted_movies || 0);
+    }
+    function convertText(disc) {
+      var count = typeof disc.unconverted_movies === "number"
+        ? disc.unconverted_movies
+        : Math.max(0, disc.other_format_movies - (disc.converted_movies || 0));
+      if (!count) {
+        return "";
+      }
+      return count === 1 ? GT4.t("games.asset_to_convert_one") : GT4.t("games.asset_to_convert", { count: count });
+    }
     function assetRow(disc) {
       var name = disc.ok ? disc.name + (disc.region ? " (" + disc.region + ")" : "") : disc.path.split(/[\\/]/).pop();
       var detail = disc.ok
-        ? [disc.serial, GT4.t("games.asset_movies", { count: disc.course_movies }),
-          disc.other_format_movies ? GT4.t("games.asset_pal_movies", { count: disc.other_format_movies }) : "",
-          disc.converted_movies ? GT4.t("games.asset_converted", { count: disc.converted_movies }) : "",
-          GT4.games.size(disc.size_bytes)].filter(Boolean).join(" · ")
+        ? [disc.serial, convertText(disc), GT4.games.size(disc.size_bytes)].filter(Boolean).join(" · ")
         : GT4.t("games.asset_missing", { reason: disc.reason });
       return h("div", { class: "row asset-row" }, [
         h("div", { class: "k" }, [
@@ -170,7 +190,7 @@
           h("span", { class: "game-image", title: disc.path, text: GT4.t("games.image_at", { path: disc.path }) })
         ]),
         h("div", { class: "ctl" }, [
-          disc.ok && disc.other_format_movies > (disc.converted_movies || 0) ? convertButton(disc) : null,
+          needsConverting(disc) ? convertButton(disc) : null,
           h("button", {
             class: "btn small danger", type: "button",
             on: {
@@ -341,7 +361,7 @@
       ]));
       assets.appendChild(h("p", { class: "note", text: GT4.t("games.pack_note") }));
       var palLeft = view.discs.some(function (disc) {
-        return disc.ok && disc.other_format_movies > (disc.converted_movies || 0);
+        return needsConverting(disc);
       });
       if (palLeft || ffmpegFound) {
         assets.appendChild(h("p", {
