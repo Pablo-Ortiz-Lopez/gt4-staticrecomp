@@ -3492,7 +3492,7 @@ adds the movies after the end of the Spec II image, read from those images, and 
 lists them (`gt4l_disc::spec2_movies`). No image is written or copied. A PAL disc's movies (640x512 at 25 fps, which
 stop Spec II's player) are left out until converted: "Convert for Spec II" re-encodes them with ffmpeg, a separate GPL program
 never bundled (one the player has, or a pinned build downloaded only when asked, SHA-256 checked; `gt4l_disc::pal_movies`,
-`pss`). Two more options (off by default) open Spec II with the European opening from a converted PAL disc and give it the
-32 songs only the PAL disc has (`gt4l_disc::mads`). Checks: unit tests of the catalogue pages, index and rebuild, the asset
+`pss`). One more option (off by default) opens Spec II and Gran Turismo 4 (NTSC) with the European opening from a converted
+PAL disc and gives them the 32 songs only the PAL disc has (`gt4l_disc::mads`). Checks: unit tests of the catalogue pages, index and rebuild, the asset
 disc list, the movie layout; an ignored test on real images. Confirmed in game with GT4 NTSC and with converted Tourist
 Trophy movies as source.

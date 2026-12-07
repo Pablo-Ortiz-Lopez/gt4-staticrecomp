@@ -525,12 +525,7 @@ impl SourceDisc {
             return Err("not a disc image".into());
         }
         let volume = String::from_utf8_lossy(&pvd[40..72]).trim().to_string();
-        let layer0 = u64::from(u32_at(&pvd, 80)?);
-        // A second layer's volume descriptor is in the 64 sectors after those the first one counts, as the runtime
-        // finds it; the layer starts 16 sectors before it.
-        let layer1 = (layer0..layer0 + 64)
-            .find(|sector| read_at(&mut file, sector * SECTOR, 6).is_ok_and(|bytes| bytes == b"\x01CD001"))
-            .map(|sector| sector - 16);
+        let layer1 = second_layer(&mut file, &pvd)?;
         let (start, prefix) = match (volume.as_str(), layer1) {
             ("TOURISTTROPHY", _) => (0, "tt_"),
             (_, Some(layer1)) if volume.starts_with("GRANTURISMO4") || volume.starts_with("GT4") => (layer1, ""),
@@ -681,44 +676,21 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf], wants: Wants, folder: &P
     if intro.is_some() && !present.contains_key(SPEC2_INTRO) {
         return Err(format!("Spec II: mpeg/main has no {SPEC2_INTRO}"));
     }
-    // The PAL music: (Spec II record key, source, PAL file) per track slot, and the new music list.
+    // The PAL music: Spec II's track slots (sound_gt/ads/us) given the PAL tracks it lacks.
     let us_key = if wants.music { Some(find_dir("us", Some("ads"))?.to_be_bytes()) } else { None };
-    let mut music: Vec<(Vec<u8>, usize, String)> = Vec::new();
-    let mut music_list: Option<(Vec<u8>, u32)> = None;
-    let mut music_tracks = 0;
+    let mut music: Option<(MusicPlan, u32)> = None;
     if let Some(us_key) = us_key {
         let list_key = [us_key.as_slice(), b"ads.inf"].concat();
         let list_meta = recs.iter().find(|(key, _, _)| *key == list_key).map(|(_, meta, _)| meta.clone());
         let (page, list_modified, size) = file_fields(&list_meta.ok_or("Spec II: sound_gt/ads/us has no ads.inf")?)?;
         let spec2_list = read_at(&mut image, data_start + u64::from(page) * SECTOR, size as usize)?;
-        let slots = crate::mads::tracks(&spec2_list).map_err(|error| format!("Spec II: {error}"))?;
-        if let Some(index) = opened.iter().position(|disc| disc.sounds.contains_key("ads.inf")) {
-            let disc = &mut opened[index];
-            let list = disc.sounds["ads.inf"];
-            let pal_list = read_at(&mut disc.files[list.file].file, list.offset, list.size as usize)?;
-            let own: BTreeSet<&str> = slots.iter().map(|track| track.file.as_str()).collect();
-            let extra: Vec<crate::mads::Track> = crate::mads::tracks(&pal_list)
-                .map_err(|error| format!("{}: {error}", disc.path.display()))?
-                .into_iter()
-                .filter(|track| !own.contains(track.file.as_str()) && disc.sounds.contains_key(&track.file))
-                .collect();
-            if !extra.is_empty() {
-                let mut texts = Vec::new();
-                for (n, slot) in slots.iter().enumerate() {
-                    let track = &extra[n % extra.len()];
-                    let key = [us_key.as_slice(), slot.file.as_bytes()].concat();
-                    if !recs.iter().any(|(k, _, _)| *k == key) {
-                        return Err(format!("Spec II: the music list names {} but the disc has no such file", slot.file));
-                    }
-                    music.push((key, index, track.file.clone()));
-                    texts.push((track.title.clone(), track.artist.clone(), track.genre.clone()));
-                }
-                music_list = Some((crate::mads::retitle(&spec2_list, &texts)?, list_modified));
-                music_tracks = extra.len();
-            }
+        if let Some(plan) = music_plan(&spec2_list, &mut opened)? {
+            check_slots(&plan, &us_key, &recs)?;
+            music = Some((plan, list_modified));
         }
     }
-    if wanted.is_empty() && intro.is_none() && music.is_empty() {
+    let music_tracks = music.as_ref().map_or(0, |(plan, _)| plan.tracks);
+    if wanted.is_empty() && intro.is_none() && music.is_none() {
         let why = if refused.is_empty() { String::new() } else { format!(" ({})", refused.join("; ")) };
         let pal = opened.iter().map(|disc| disc.other.len()).sum::<usize>();
         let pal = if pal > 0 { format!("; {pal} movies are in another picture size (PAL) that Spec II cannot play") } else { String::new() };
@@ -750,47 +722,14 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf], wants: Wants, folder: &P
         cursor += u64::from(size).div_ceil(SECTOR) * SECTOR;
     }
     // The PAL tracks, each once (several slots may share one), then the music list.
-    let mut music_placed: BTreeMap<(usize, String), (u32, u32, u32)> = BTreeMap::new();
-    for (_, index, name) in &music {
-        if music_placed.contains_key(&(*index, name.clone())) {
-            continue;
+    let mut music_meta: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+    match (&music, us_key) {
+        (Some((plan, modified)), Some(us_key)) => {
+            for (name, meta) in place_music(plan, *modified, &mut opened, &mut extents, &mut cursor, data_start, folder)? {
+                music_meta.insert([us_key.as_slice(), name.as_bytes()].concat(), meta);
+            }
         }
-        let sound = opened[*index].sounds[name];
-        let data_page = u32::try_from((cursor - data_start) / SECTOR).map_err(|_| "the music lies too far for the catalogue")?;
-        extents.push(Extent { offset: cursor, length: u64::from(sound.size), source: (*index, sound.file), source_offset: sound.offset });
-        music_placed.insert((*index, name.clone()), (data_page, sound.modified, sound.size));
-        cursor += u64::from(sound.size).div_ceil(SECTOR) * SECTOR;
-    }
-    let mut music_meta: BTreeMap<Vec<u8>, Vec<u8>> = music
-        .iter()
-        .map(|(key, index, name)| {
-            let (data_page, modified, size) = music_placed[&(*index, name.clone())];
-            (key.clone(), file_meta(data_page, modified, size))
-        })
-        .collect();
-    let list_path = folder.join(MUSIC_LIST_FILE);
-    match (&music_list, us_key) {
-        (Some((list, modified)), Some(us_key)) => {
-            fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-            let staging = folder.join(format!("{MUSIC_LIST_FILE}.new"));
-            fs::write(&staging, list).and_then(|_| fs::rename(&staging, &list_path)).map_err(|error| error.to_string())?;
-            let file = File::open(&list_path).map_err(|error| error.to_string())?;
-            let size = list.len() as u64;
-            opened.push(SourceDisc {
-                path: list_path.clone(),
-                files: vec![SourceFile { path: list_path.clone(), file, size }],
-                movies: BTreeMap::new(),
-                other: BTreeMap::new(),
-                sounds: BTreeMap::new(),
-            });
-            let data_page = u32::try_from((cursor - data_start) / SECTOR).map_err(|_| "the music lies too far for the catalogue")?;
-            extents.push(Extent { offset: cursor, length: size, source: (opened.len() - 1, 0), source_offset: 0 });
-            cursor += size.div_ceil(SECTOR) * SECTOR;
-            music_meta.insert([us_key.as_slice(), b"ads.inf"].concat(), file_meta(data_page, *modified, size as u32));
-        }
-        _ => {
-            let _ = fs::remove_file(&list_path);
-        }
+        _ => drop_music_list(folder),
     }
 
     let new_items: Vec<(Vec<u8>, Vec<u8>)> = wanted
@@ -805,14 +744,7 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf], wants: Wants, folder: &P
     let mut pages = catalogue.pages.clone();
     let mut changed = BTreeSet::new();
     // The music records keep their place and size; only their data moves.
-    let music_pages: BTreeSet<usize> = recs.iter().filter(|(key, _, _)| music_meta.contains_key(key)).map(|(_, _, page)| *page).collect();
-    for page in music_pages {
-        let data = read_page(&pages[page])?;
-        let items: Vec<(Vec<u8>, Vec<u8>)> =
-            data.leaf.iter().map(|(key, meta)| (key.clone(), music_meta.get(key).cloned().unwrap_or_else(|| meta.clone()))).collect();
-        pages[page] = write_leaf(&items, data.next, data.previous)?;
-        changed.insert(page);
-    }
+    repoint(&mut pages, &mut changed, &recs, &music_meta)?;
     let leaves: BTreeSet<usize> = present.values().map(|(_, page)| *page).collect();
     let leaf = match leaves.iter().collect::<Vec<_>>().as_slice() {
         [leaf] => **leaf,
@@ -950,21 +882,164 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf], wants: Wants, folder: &P
         }
     }
 
-    // The overlay file: only the sources a movie is read from, numbered in that order.
+    let out = write_overlay(&mut image, disc_size, &[(catalogue.at, stored)], &mut opened, &extents)?;
+    let summary = Summary {
+        intro: intro.is_some(),
+        music_tracks,
+        courses: courses.len(),
+        new_records: wanted.len(),
+        movies: extents.len(),
+        movie_bytes: extents.iter().map(|extent| extent.length).sum(),
+        from_each: opened.iter().take(sources.len()).enumerate().map(|(index, _)| wanted.values().filter(|(i, _)| *i == index).count()).collect(),
+        other_format: opened.iter().map(|disc| disc.other.len()).sum(),
+        refused,
+    };
+    Ok((out, summary))
+}
+
+/// The first sector of an image's second layer, if it has one: its volume descriptor is in the 64 sectors after those
+/// the first layer's counts, as the runtime finds it, and the layer starts 16 sectors before it.
+fn second_layer(file: &mut File, pvd: &[u8]) -> Result<Option<u64>, String> {
+    let layer0 = u64::from(u32_at(pvd, 80)?);
+    Ok((layer0..layer0 + 64).find(|sector| read_at(file, sector * SECTOR, 6).is_ok_and(|bytes| bytes == b"\x01CD001")).map(|sector| sector - 16))
+}
+
+/// The PAL music for a disc whose own music list is `own_list` (see [`Wants`]): per track slot, (its file, the source,
+/// the PAL file), the list with the PAL titles, and how many PAL tracks there are. None without a PAL Gran Turismo 4
+/// disc among the sources.
+struct MusicPlan {
+    slots: Vec<(String, usize, String)>,
+    list: Vec<u8>,
+    tracks: usize,
+}
+
+fn music_plan(own_list: &[u8], opened: &mut [SourceDisc]) -> Result<Option<MusicPlan>, String> {
+    let slots = crate::mads::tracks(own_list).map_err(|error| format!("the game's music list: {error}"))?;
+    let Some(index) = opened.iter().position(|disc| disc.sounds.contains_key("ads.inf")) else { return Ok(None) };
+    let disc = &mut opened[index];
+    let list = disc.sounds["ads.inf"];
+    let pal_list = read_at(&mut disc.files[list.file].file, list.offset, list.size as usize)?;
+    let own: BTreeSet<&str> = slots.iter().map(|track| track.file.as_str()).collect();
+    let extra: Vec<crate::mads::Track> = crate::mads::tracks(&pal_list)
+        .map_err(|error| format!("{}: {error}", disc.path.display()))?
+        .into_iter()
+        .filter(|track| !own.contains(track.file.as_str()) && disc.sounds.contains_key(&track.file))
+        .collect();
+    if extra.is_empty() {
+        return Ok(None);
+    }
+    let mut plan = MusicPlan { slots: Vec::new(), list: Vec::new(), tracks: extra.len() };
+    let mut texts = Vec::new();
+    for (n, slot) in slots.iter().enumerate() {
+        let track = &extra[n % extra.len()];
+        plan.slots.push((slot.file.clone(), index, track.file.clone()));
+        texts.push((track.title.clone(), track.artist.clone(), track.genre.clone()));
+    }
+    plan.list = crate::mads::retitle(own_list, &texts)?;
+    Ok(Some(plan))
+}
+
+/// Every slot of the plan must be a file of the music folder (`folder_key`) in the catalogue.
+fn check_slots(plan: &MusicPlan, folder_key: &[u8; 4], recs: &[(Vec<u8>, Vec<u8>, usize)]) -> Result<(), String> {
+    for (slot, _, _) in &plan.slots {
+        let key = [folder_key.as_slice(), slot.as_bytes()].concat();
+        if !recs.iter().any(|(k, meta, _)| *k == key && meta.first() == Some(&1)) {
+            return Err(format!("the music list names {slot} but the disc has no such file"));
+        }
+    }
+    Ok(())
+}
+
+/// Lays the plan's PAL tracks (each once) and then its music list from `cursor` on, the list written to
+/// [`MUSIC_LIST_FILE`] in `folder` and read as a source; the answer is the new metadata of each slot's file and of
+/// `ads.inf`, by file name, with data pages counted from `data_start`.
+fn place_music(
+    plan: &MusicPlan,
+    list_modified: u32,
+    opened: &mut Vec<SourceDisc>,
+    extents: &mut Vec<Extent>,
+    cursor: &mut u64,
+    data_start: u64,
+    folder: &Path,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let page_of = |cursor: u64| u32::try_from((cursor - data_start) / SECTOR).map_err(|_| "the music lies too far for the catalogue".to_string());
+    let mut placed: BTreeMap<(usize, String), Vec<u8>> = BTreeMap::new();
+    let mut metas = BTreeMap::new();
+    for (slot, index, name) in &plan.slots {
+        if !placed.contains_key(&(*index, name.clone())) {
+            let sound = opened[*index].sounds[name];
+            extents.push(Extent { offset: *cursor, length: u64::from(sound.size), source: (*index, sound.file), source_offset: sound.offset });
+            placed.insert((*index, name.clone()), file_meta(page_of(*cursor)?, sound.modified, sound.size));
+            *cursor += u64::from(sound.size).div_ceil(SECTOR) * SECTOR;
+        }
+        metas.insert(slot.clone(), placed[&(*index, name.clone())].clone());
+    }
+    fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    let list_path = folder.join(MUSIC_LIST_FILE);
+    let staging = folder.join(format!("{MUSIC_LIST_FILE}.new"));
+    fs::write(&staging, &plan.list).and_then(|_| fs::rename(&staging, &list_path)).map_err(|error| error.to_string())?;
+    let file = File::open(&list_path).map_err(|error| error.to_string())?;
+    let size = plan.list.len() as u64;
+    opened.push(SourceDisc {
+        path: list_path.clone(),
+        files: vec![SourceFile { path: list_path, file, size }],
+        movies: BTreeMap::new(),
+        other: BTreeMap::new(),
+        sounds: BTreeMap::new(),
+    });
+    extents.push(Extent { offset: *cursor, length: size, source: (opened.len() - 1, 0), source_offset: 0 });
+    metas.insert("ads.inf".to_string(), file_meta(page_of(*cursor)?, list_modified, size as u32));
+    *cursor += size.div_ceil(SECTOR) * SECTOR;
+    Ok(metas)
+}
+
+/// Removes a music list an earlier overlay wrote, when this one has none.
+fn drop_music_list(folder: &Path) {
+    let _ = fs::remove_file(folder.join(MUSIC_LIST_FILE));
+}
+
+/// Gives records new metadata in place (same size, so every page keeps its records): the pages holding them are
+/// written again and marked changed.
+fn repoint(
+    pages: &mut [Vec<u8>],
+    changed: &mut BTreeSet<usize>,
+    recs: &[(Vec<u8>, Vec<u8>, usize)],
+    edits: &BTreeMap<Vec<u8>, Vec<u8>>,
+) -> Result<(), String> {
+    let touched: BTreeSet<usize> = recs.iter().filter(|(key, _, _)| edits.contains_key(key)).map(|(_, _, page)| *page).collect();
+    if recs.iter().filter(|(key, _, _)| edits.contains_key(key)).count() != edits.len() {
+        return Err("a record to change is not in the catalogue".into());
+    }
+    for page in touched {
+        let data = read_page(&pages[page])?;
+        let items: Vec<(Vec<u8>, Vec<u8>)> =
+            data.leaf.iter().map(|(key, meta)| (key.clone(), edits.get(key).cloned().unwrap_or_else(|| meta.clone()))).collect();
+        pages[page] = write_leaf(&items, data.next, data.previous)?;
+        changed.insert(page);
+    }
+    Ok(())
+}
+
+/// The overlay file (`native/disc_overlay.hpp`, version 2): the records (new bytes at an offset of the image, each
+/// checked against the image's own bytes there), only the sources an extent reads, numbered in that order, then the
+/// extents.
+fn write_overlay(image: &mut File, disc_size: u64, records: &[(u64, Vec<u8>)], opened: &mut [SourceDisc], extents: &[Extent]) -> Result<Vec<u8>, String> {
     let used_sources: Vec<(usize, usize)> = extents.iter().map(|extent| extent.source).collect::<BTreeSet<_>>().into_iter().collect();
-    let original = read_at(&mut image, catalogue.at, stored.len())?;
     let mut out = b"GT4DOVL2".to_vec();
     out.extend_from_slice(&disc_size.to_le_bytes());
-    out.extend_from_slice(&1u32.to_le_bytes());
-    out.extend_from_slice(&catalogue.at.to_le_bytes());
-    out.extend_from_slice(&(stored.len() as u32).to_le_bytes());
-    out.extend_from_slice(&fnv1a64(&original).to_le_bytes());
-    out.extend_from_slice(&stored);
+    out.extend_from_slice(&(records.len() as u32).to_le_bytes());
+    for (offset, bytes) in records {
+        let original = read_at(image, *offset, bytes.len())?;
+        out.extend_from_slice(&offset.to_le_bytes());
+        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        out.extend_from_slice(&fnv1a64(&original).to_le_bytes());
+        out.extend_from_slice(bytes);
+    }
     out.extend_from_slice(&(used_sources.len() as u32).to_le_bytes());
     for (disc, file) in &used_sources {
         let source = &mut opened[*disc].files[*file];
         let path = source.path.to_str().ok_or("a source path is not valid text")?.to_string();
-        // The checked range: a disc image's first volume descriptor sector, a converted movie's first bytes.
+        // The checked range: a disc image's first volume descriptor sector, a small file's first bytes.
         let (check_offset, check_length) = if source.size > 17 * SECTOR { (16 * SECTOR, PAGE) } else { (0, PAGE.min(source.size as usize)) };
         let check_range = read_at(&mut source.file, check_offset, check_length)?;
         out.extend_from_slice(&(path.len() as u16).to_le_bytes());
@@ -975,22 +1050,123 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf], wants: Wants, folder: &P
         out.extend_from_slice(&fnv1a64(&check_range).to_le_bytes());
     }
     out.extend_from_slice(&(extents.len() as u32).to_le_bytes());
-    for extent in &extents {
+    for extent in extents {
         let source = used_sources.iter().position(|used| *used == extent.source).unwrap_or_default() as u32;
         out.extend_from_slice(&extent.offset.to_le_bytes());
         out.extend_from_slice(&extent.length.to_le_bytes());
         out.extend_from_slice(&source.to_le_bytes());
         out.extend_from_slice(&extent.source_offset.to_le_bytes());
     }
+    Ok(out)
+}
+
+/// The PAL opening and music for Gran Turismo 4 (v2.00, NTSC), as [`overlay_bytes`] gives them to Spec II (`Wants::intro`
+/// and `Wants::music`; `courses` does not apply: GT4 has its course movies). GT4 keeps its music in `bgm/us` of the
+/// `GT4.VOL` of its first layer (the same 65-track list as Spec II) and its movies, `opening_us.pss` among them, in the
+/// volume of its second layer; both catalogues get their records repointed in place, and the data goes after the
+/// image's end. The music list is written to [`MUSIC_LIST_FILE`] in `folder`.
+pub fn gt4_overlay_bytes(gt4: &Path, sources: &[PathBuf], wants: Wants, folder: &Path) -> Result<(Vec<u8>, Summary), String> {
+    let mut image = File::open(gt4).map_err(|error| format!("{}: {error}", gt4.display()))?;
+    let disc_size = image.metadata().map_err(|error| error.to_string())?.len();
+    if disc_size % SECTOR != 0 {
+        return Err("the Gran Turismo 4 image is not a whole number of sectors".into());
+    }
+    let pvd = read_at(&mut image, 16 * SECTOR, PAGE)?;
+    if &pvd[..6] != b"\x01CD001" {
+        return Err("Gran Turismo 4: not a disc image".into());
+    }
+    let volume = root_file_sector(&mut image, &pvd, "GT4.VOL")?.ok_or("Gran Turismo 4: the image has no GT4.VOL")?;
+    let main = find_catalogue(&mut image, volume * SECTOR, 256 << 20).map_err(|error| format!("Gran Turismo 4: {error}"))?;
+    let layer1 = second_layer(&mut image, &pvd)?.ok_or("Gran Turismo 4: the image has one layer")?;
+    let movies = find_catalogue(&mut image, layer1 * SECTOR, 1 << 30).map_err(|error| format!("Gran Turismo 4: {error}"))?;
+
+    let mut opened: Vec<SourceDisc> = Vec::new();
+    let mut refused: Vec<String> = Vec::new();
+    for path in sources {
+        match SourceDisc::open(path) {
+            Ok(disc) => opened.push(disc),
+            Err(error) => refused.push(format!("{}: {error}", path.display())),
+        }
+    }
+    let mut extents = Vec::new();
+    let mut cursor = disc_size;
+
+    // The opening, in the second layer's mpeg/main.
+    let mut movie_edits: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+    if let Some(index) = opened.iter().position(|disc| disc.movies.contains_key(INTRO_MOVIE)).filter(|_| wants.intro) {
+        let movie_recs = records(&movies.pages)?;
+        let main_dir = folder_id(&folders(&movie_recs)?, "main", "mpeg").ok_or("Gran Turismo 4: no mpeg/main in the second layer")?;
+        let key = [main_dir.to_be_bytes().as_slice(), SPEC2_INTRO.as_bytes()].concat();
+        if !movie_recs.iter().any(|(k, _, _)| *k == key) {
+            return Err(format!("Gran Turismo 4: mpeg/main has no {SPEC2_INTRO}"));
+        }
+        let disc = &mut opened[index];
+        let MovieRef { file, offset, size, modified } = disc.movies[INTRO_MOVIE];
+        if read_at(&mut disc.files[file].file, offset, 4)? != MPEG_PACK {
+            return Err(format!("{}: the opening does not start as a movie", disc.path.display()));
+        }
+        let data_page = u32::try_from((cursor - movies.data_start()) / SECTOR).map_err(|_| "the opening lies too far for the catalogue")?;
+        extents.push(Extent { offset: cursor, length: u64::from(size), source: (index, file), source_offset: offset });
+        movie_edits.insert(key, file_meta(data_page, modified, size));
+        cursor += u64::from(size).div_ceil(SECTOR) * SECTOR;
+    }
+
+    // The music, in the first layer's bgm/us.
+    let mut music_edits: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+    let mut music_tracks = 0;
+    if wants.music {
+        let main_recs = records(&main.pages)?;
+        let us = folder_id(&folders(&main_recs)?, "us", "bgm").ok_or("Gran Turismo 4: no bgm/us")?.to_be_bytes();
+        let list_key = [us.as_slice(), b"ads.inf"].concat();
+        let list_meta = main_recs.iter().find(|(key, _, _)| *key == list_key).map(|(_, meta, _)| meta.clone());
+        let (page, list_modified, size) = file_fields(&list_meta.ok_or("Gran Turismo 4: bgm/us has no ads.inf")?)?;
+        let own_list = read_at(&mut image, main.data_start() + u64::from(page) * SECTOR, size as usize)?;
+        if let Some(plan) = music_plan(&own_list, &mut opened)? {
+            check_slots(&plan, &us, &main_recs)?;
+            for (name, meta) in place_music(&plan, list_modified, &mut opened, &mut extents, &mut cursor, main.data_start(), folder)? {
+                music_edits.insert([us.as_slice(), name.as_bytes()].concat(), meta);
+            }
+            music_tracks = plan.tracks;
+        }
+    }
+    if music_edits.is_empty() {
+        drop_music_list(folder);
+    }
+    if movie_edits.is_empty() && music_edits.is_empty() {
+        let why = if refused.is_empty() { String::new() } else { format!(" ({})", refused.join("; ")) };
+        return Err(format!("none of the discs given has a PAL opening (a converted PAL disc) or PAL music (a PAL disc){why}"));
+    }
+
+    // Each catalogue with its records repointed, then every changed record looked up through the index.
+    let mut changed_records = Vec::new();
+    for (catalogue, edits) in [(&main, &music_edits), (&movies, &movie_edits)] {
+        if edits.is_empty() {
+            continue;
+        }
+        let recs = records(&catalogue.pages)?;
+        let mut pages = catalogue.pages.clone();
+        let mut changed = BTreeSet::new();
+        repoint(&mut pages, &mut changed, &recs, edits)?;
+        let stored = rebuild(catalogue, &pages, &changed)?;
+        let (_, _, check_pages) = pages_of(&stored)?;
+        let root = root_page(&check_pages)?;
+        for (key, meta) in edits {
+            if lookup(&check_pages, root, key)?.as_ref() != Some(meta) {
+                return Err(format!("{} is not found through the index", String::from_utf8_lossy(&key[4..])));
+            }
+        }
+        changed_records.push((catalogue.at, stored));
+    }
+    let out = write_overlay(&mut image, disc_size, &changed_records, &mut opened, &extents)?;
     let summary = Summary {
-        intro: intro.is_some(),
+        intro: !movie_edits.is_empty(),
         music_tracks,
-        courses: courses.len(),
-        new_records: wanted.len(),
+        courses: 0,
+        new_records: 0,
         movies: extents.len(),
         movie_bytes: extents.iter().map(|extent| extent.length).sum(),
-        from_each: opened.iter().take(sources.len()).enumerate().map(|(index, _)| wanted.values().filter(|(i, _)| *i == index).count()).collect(),
-        other_format: opened.iter().map(|disc| disc.other.len()).sum(),
+        from_each: vec![0; sources.len()],
+        other_format: 0,
         refused,
     };
     Ok((out, summary))
@@ -1019,13 +1195,25 @@ fn key_of(spec2: &Path, sources: &[PathBuf], wants: Wants) -> String {
 
 /// The overlay in `folder`, written again when any image changed since it was made.
 pub fn ensure_overlay(spec2: &Path, sources: &[PathBuf], folder: &Path, wants: Wants) -> Result<PathBuf, String> {
+    ensure_with(spec2, sources, folder, wants, overlay_bytes)
+}
+
+/// Gran Turismo 4's overlay (the PAL opening and music, [`gt4_overlay_bytes`]) in `folder`, made again when any image
+/// changed since.
+pub fn ensure_gt4_overlay(gt4: &Path, sources: &[PathBuf], folder: &Path, wants: Wants) -> Result<PathBuf, String> {
+    ensure_with(gt4, sources, folder, wants, gt4_overlay_bytes)
+}
+
+type MakeOverlay = fn(&Path, &[PathBuf], Wants, &Path) -> Result<(Vec<u8>, Summary), String>;
+
+fn ensure_with(image: &Path, sources: &[PathBuf], folder: &Path, wants: Wants, make: MakeOverlay) -> Result<PathBuf, String> {
     let out = folder.join(OVERLAY_FILE);
     let key_path = folder.join(KEY_FILE);
-    let key = key_of(spec2, sources, wants);
+    let key = key_of(image, sources, wants);
     if out.is_file() && fs::read_to_string(&key_path).ok().as_deref() == Some(key.as_str()) {
         return Ok(out);
     }
-    let (bytes, _) = overlay_bytes(spec2, sources, wants, folder)?;
+    let (bytes, _) = make(image, sources, wants, folder)?;
     fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     let staging = folder.join(format!("{OVERLAY_FILE}.new"));
     fs::write(&staging, &bytes).map_err(|error| error.to_string())?;
