@@ -144,6 +144,17 @@ pub const SETTINGS: &[SettingDef] = &[
         connected: true,
     },
     SettingDef {
+        id: "camera_360",
+        page: Page::General,
+        group: "Controls",
+        title: "Right stick: 360 camera",
+        info: "On, the right stick turns the camera around the car (TASK-159). Off, the right stick is throttle and brake, as in the original game.",
+        kind: TOGGLE,
+        // On by default, as the game itself (GT4_CAMERA_360 unset is on).
+        default: "on",
+        connected: true,
+    },
+    SettingDef {
         id: "language",
         page: Page::General,
         group: "Language",

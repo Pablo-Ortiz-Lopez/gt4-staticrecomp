@@ -171,7 +171,8 @@ pub fn settings_table_with_monitors(
         }
         let mut row = launcher_row(definition, settings);
         // TASK-161: the full trigger range sits with the triggers on the Controls page (its analog rows), not on General.
-        if definition.id == "trigger_full_range" {
+        // Fork: the right stick's camera switch sits with the right stick on the Controls page too.
+        if definition.id == "trigger_full_range" || definition.id == "camera_360" {
             row["group"] = json!("controls");
         }
         // TASK-118: the release-candidate rows get their own section (RC Settings), drawn only by RC builds.
@@ -1119,8 +1120,10 @@ mod table_tests {
         let analog: Vec<&str> = view["triggers"].as_array().unwrap().iter().map(|row| row["id"].as_str().unwrap()).collect();
         assert_eq!(
             analog,
-            ["trigger_full_range", "l2_deadzone", "l2_curve", "r2_deadzone", "r2_curve", "lstick_deadzone", "rstick_deadzone"]
+            ["trigger_full_range", "camera_360", "l2_deadzone", "l2_curve", "r2_deadzone", "r2_curve", "lstick_deadzone", "rstick_deadzone"]
         );
+        let camera = &view["triggers"][1];
+        assert_eq!((camera["control"].as_str(), camera["default"].as_bool()), (Some("toggle"), Some(true)));
         // TASK-161: the full trigger range toggle, on by default since the owner's rc14 test.
         let full = &view["triggers"][0];
         assert_eq!((full["control"].as_str(), full["default"].as_bool(), full["current"].as_bool()), (Some("toggle"), Some(true), Some(true)));

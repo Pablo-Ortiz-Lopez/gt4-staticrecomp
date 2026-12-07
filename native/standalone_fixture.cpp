@@ -323,12 +323,13 @@ void check_renderer() {
 void check_config() {
   const sa::Config sample = sa::parse_config(read_sample("game.ini"));
   check(sample.warnings.empty(), "the launcher's sample has no warning");
-  check(sample.values.size() == 7, "seven keys in the sample");
+  check(sample.values.size() == 8, "eight keys in the sample");
   const sa::Environment environment = sa::config_environment(sample);
   check(has(environment, "GT4_FULLSCREEN", "1") && has(environment, "GT4_PRESENT_MODE", "fifo"), "fullscreen and present mode");
   check(has(environment, "GT4_MONITOR", "\\\\.\\DISPLAY2") && has(environment, "GT4_OUTPUT_SIZE", "3440x1440"), "monitor and output size");
   check(lacks(environment, "GT4_GS_SYNC") && lacks(environment, "GT4_PERF") && lacks(environment, "GT4_VU1_VERIFY"), "the default switches add nothing");
   check(has(environment, "GT4_TRIGGER_FULL_RANGE", "1"), "TASK-161: the launcher states the full trigger range (on by default)");
+  check(has(environment, "GT4_CAMERA_360", "1"), "fork: the launcher states the right stick's 360 camera (on by default)");
 
   const sa::Config changed = sa::parse_config("fullscreen=0\npresent_mode=mailbox\nasync_gs=0\nperformance_report=1\ncheck_vu_code=100\n");
   const sa::Environment changed_environment = sa::config_environment(changed);

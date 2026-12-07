@@ -429,7 +429,10 @@
     var fullRange = { id: "trigger_full_range", label: "Full trigger range",
       help: "Throttle and brake follow the whole travel of the triggers in finer steps.", page: "basic", group: "controls",
       control: "toggle", values: null, default: true, current: query.get("fullrange") !== "0" };
-    return [fullRange, slider("l2_deadzone", "L2 deadzone", 11.8), dropdown("l2_curve", "L2 curve", curve),
+    var camera = { id: "camera_360", label: "Right stick: 360 camera",
+      help: "On, the right stick turns the camera. Off, it is throttle and brake.", page: "basic", group: "controls",
+      control: "toggle", values: null, default: true, current: query.get("camera360") !== "0" };
+    return [fullRange, camera, slider("l2_deadzone", "L2 deadzone", 11.8), dropdown("l2_curve", "L2 curve", curve),
       slider("r2_deadzone", "R2 deadzone", 11.8), dropdown("r2_curve", "R2 curve", curve),
       slider("lstick_deadzone", "Left stick deadzone", 24), slider("rstick_deadzone", "Right stick deadzone", 26.5)];
   }

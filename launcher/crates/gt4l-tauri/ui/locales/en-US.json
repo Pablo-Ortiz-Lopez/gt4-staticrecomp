@@ -374,6 +374,8 @@
   "controls.panel_label": "Selected button and analog settings",
   "setting.trigger_full_range.label": "Full trigger range",
   "setting.trigger_full_range.help": "Throttle and brake follow the whole travel of the triggers in finer steps: about 255 levels instead of the game's own 46 for the throttle and 85 for the brake, still 100% at the end of the travel. Off is the game as it was made.",
+  "setting.camera_360.label": "Right stick: 360 camera",
+  "setting.camera_360.help": "On, the right stick turns the camera around the car. Off, the right stick is throttle and brake, as in the original game.",
   "controls.meter_value": "{percent}% ({pressure}/{full})",
   "controls.meter_help": "Grey: the trigger now. Blue: the pressure the game reads. Stripes: the deadzone.",
   "controls.curve": "Curve",
