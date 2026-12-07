@@ -19,7 +19,7 @@
   var REGIONS = ["GT4_US", "GT4_EU", "GT4_JP", "GT4_KR", "GT4O_US", "GT4O_JP"];
   var PICKER_LIMIT = 30;
 
-  var page = { section: "summary", eventsFilter: "", eventsOpen: {}, carSheet: 0, garageFilter: "" };
+  var page = { section: "summary", eventsFilter: "", eventsOpen: {}, eventsRaw: false, carSheet: 0, garageFilter: "" };
 
   function call(command, args) {
     return GT4.backend.call(command, args);
@@ -74,7 +74,7 @@
   // Event results: _1.._8 are places, the rest have names.
   function resultText(name) {
     var place = /^_(\d)$/.exec(name);
-    return place ? GT4.t("editor.place", { n: place[1] }) : GT4.t("editor.result." + name);
+    return place ? GT4.t("editor.place", { ordinal: GT4.t("editor.ordinal." + place[1]) }) : GT4.t("editor.result." + name);
   }
 
   function humanize(name) {
@@ -309,6 +309,29 @@
     reset_keep_points: { result: "none", license: "none", current: "none" }
   };
 
+  // Owner, 2026-12-07: one Result per event, with the values its kind can have, instead of the record's four fields. The
+  // value chosen is written the way the category buttons write it (`ACTIONS`); "Show all fields" brings the four back.
+  var SIMPLE_RESULTS = {
+    license: ["none", "gold", "silver", "bronze"],
+    mission: ["none", "_1"],
+    event: ["none", "_1", "_2", "_3", "_4", "_5", "_6", "_7", "_8"]
+  };
+  function simpleChange(kind, value) {
+    if (value === "none") {
+      return { type: "None", result: "none", license: "none", current: "none" };
+    }
+    if (kind === "license") {
+      return { type: "License", result: value, license: value, current: "none" };
+    }
+    if (kind === "mission") {
+      return { type: "Mission", result: value, license: value, current: "none" };
+    }
+    return { type: "Event", result: value, license: value, current: value };
+  }
+  function simpleText(kind, value) {
+    return kind === "mission" && value === "_1" ? GT4.t("editor.result.mission_done") : resultText(value);
+  }
+
   function isDone(event) {
     return event.result !== "none";
   }
@@ -326,9 +349,18 @@
 
     var filter = h("input", { class: "ra-input", type: "search", placeholder: GT4.t("editor.filter_events"), value: page.eventsFilter });
     var counter = h("span", { class: "hint-text" });
+    var raw = h("input", { type: "checkbox", class: "ed-check", checked: page.eventsRaw });
+    raw.addEventListener("change", function () {
+      page.eventsRaw = raw.checked;
+      refresh();
+    });
     body.appendChild(sectionHead(GT4.t("editor.section.events")));
     body.appendChild(h("p", { class: "note", text: GT4.t("editor.events_note") }));
-    body.appendChild(h("div", { class: "ed-toolbar" }, [filter, counter]));
+    body.appendChild(h("div", { class: "ed-toolbar" }, [
+      filter,
+      counter,
+      h("label", { class: "ed-raw-toggle" }, [raw, h("span", { text: GT4.t("editor.events_all_fields") })])
+    ]));
     var list = h("div", { class: "ed-list" });
     body.appendChild(list);
     body.appendChild(saveBar(ctx, function () {
@@ -338,7 +370,7 @@
       return events.length ? { events: events } : {};
     }));
 
-    function eventRow(event) {
+    function eventRow(event, kind) {
       var current = Object.assign({}, event, pending[event.index] || {});
       function enumSelect(fieldName, names, label) {
         var select = selectInput(names.map(function (name) {
@@ -359,18 +391,53 @@
         var n = whole(score.value, 0, 255);
         if (n !== null) stage(event.index, { score: n });
       });
-      return h("div", { class: "row ed-event" }, [
-        h("div", { class: "k" }, [
-          h("span", { text: event.label }),
-          h("span", { class: "hint-text", text: event.course || "" })
-        ]),
-        h("div", { class: "ctl ed-event-ctl" }, [
-          enumSelect("type", enums.event_type, function (n) { return GT4.t("editor.event_type." + n); }),
-          enumSelect("result", enums.result, resultText),
-          enumSelect("current", enums.result, resultText),
-          enumSelect("license", enums.result, resultText),
-          score
-        ])
+      // One line per event, in the columns of `eventHeader` (owner, 2026-12-07: the controls had no names). The course
+      // comes first and readable; the event's code after it, faint.
+      var name = h("div", { class: "ed-event-name" }, [
+        h("span", { class: "ed-event-course", text: event.course ? humanize(event.course) : event.label }),
+        event.course ? h("span", { class: "ed-event-code", text: event.label }) : null
+      ]);
+      if (!page.eventsRaw) {
+        var shown = current.result;
+        var values = SIMPLE_RESULTS[kind].slice();
+        if (values.indexOf(shown) < 0) {
+          values.push(shown); // a value the save has that the list does not offer is still shown as it is
+        }
+        var result = selectInput(values.map(function (value) {
+          return { value: value, text: simpleText(kind, value) };
+        }), shown);
+        result.setAttribute("aria-label", GT4.t("editor.col.result"));
+        result.addEventListener("change", function () {
+          stage(event.index, simpleChange(kind, result.value));
+        });
+        return h("div", { class: "ed-event is-simple" + (kind === "license" ? " no-points" : "") },
+          [name, result].concat(kind === "license" ? [] : [score]));
+      }
+      return h("div", { class: "ed-event" }, [
+        name,
+        enumSelect("type", enums.event_type, function (n) { return GT4.t("editor.event_type." + n); }),
+        enumSelect("result", enums.result, resultText),
+        enumSelect("current", enums.result, resultText),
+        enumSelect("license", enums.result, resultText),
+        score
+      ]);
+    }
+
+    function eventHeader(kind) {
+      if (!page.eventsRaw) {
+        return h("div", { class: "ed-event ed-event-head is-simple" + (kind === "license" ? " no-points" : ""), "aria-hidden": "true" }, [
+          h("span", { text: GT4.t("editor.col.event") }),
+          h("span", { text: GT4.t("editor.col.result") }),
+          kind === "license" ? null : h("span", { text: GT4.t("editor.col.score") })
+        ]);
+      }
+      return h("div", { class: "ed-event ed-event-head", "aria-hidden": "true" }, [
+        h("span", { text: GT4.t("editor.col.event") }),
+        h("span", { text: GT4.t("editor.event_field.type") }),
+        h("span", { text: GT4.t("editor.event_field.result") }),
+        h("span", { text: GT4.t("editor.event_field.current") }),
+        h("span", { text: GT4.t("editor.col.license") }),
+        h("span", { text: GT4.t("editor.col.score") })
       ]);
     }
 
@@ -410,8 +477,9 @@
         ])
       ]);
       if (open) {
+        node.appendChild(eventHeader(kind));
         category.events.forEach(function (event) {
-          node.appendChild(eventRow(event));
+          node.appendChild(eventRow(event, kind));
         });
       }
       return node;
@@ -422,7 +490,9 @@
       var text = page.eventsFilter.toLowerCase();
       save.events.filter(function (category) {
         return category.events.length && (!text || category.name.toLowerCase().indexOf(text) >= 0 ||
-          category.events.some(function (e) { return e.label.toLowerCase().indexOf(text) >= 0; }));
+          category.events.some(function (e) {
+            return e.label.toLowerCase().indexOf(text) >= 0 || String(e.course || "").toLowerCase().indexOf(text) >= 0;
+          }));
       }).forEach(function (category) {
         list.appendChild(categoryNode(category));
       });
