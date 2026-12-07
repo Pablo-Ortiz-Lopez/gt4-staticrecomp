@@ -19,7 +19,7 @@
 (function (root) {
   "use strict";
   var GT4 = root.GT4;
-  var TABS = ["graphics", "controls", "games", "lan", "saves", "replays", "achievements", "about"];
+  var TABS = ["graphics", "controls", "games", "lan", "saves", "editor", "replays", "achievements", "about"];
   var lines = [];
   var failures = 0;
 
