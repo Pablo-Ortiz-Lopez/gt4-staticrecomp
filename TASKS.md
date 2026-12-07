@@ -3430,3 +3430,11 @@ compatibility pin (executable, target, disc, renderer, settings); a disposable d
 an uninterrupted run at the same guest boundary; a coordinated capture boundary (EE, VU and GS workers fenced, GPU work finished,
 in-flight card and disc I/O settled); a CoreGS 2.0 logical state independent of Vulkan handles (the external GS process separate
 or excluded); then the launcher's save and resume flow. Effort is not measured. Starts only on the owner's word after 1.3.0.
+
+## Contributed from a fork: `--play` starts a game without the launcher window (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. `GT4Recomp.exe --play [gt4|spec2]` runs the Play button's steps (checks, direct-start files,
+runtime card, gt4-gs session) without opening the window, waits for the game to close, harvests the card and exits.
+For streaming hosts (Sunshine/Moonlight see the session end when the launcher exits) and desktop shortcuts. Without a
+game name it plays the game selected in the launcher; an error is shown in a message box and logged. Checks: the
+argument parsing test in `main.rs`; by hand, a Sunshine app with `--play spec2` streams and ends with the game.

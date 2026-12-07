@@ -145,6 +145,16 @@ fn main() {
 
     let shared: state::Shared = Arc::new(Mutex::new(app_state));
     let dirs_for_setup = dirs.clone();
+    // `--play [gt4|spec2]` plays without the window and exits when the game closes (Moonlight/Sunshine).
+    if let Some(game_id) = headless_game(std::env::args().skip(1)) {
+        relocation::move_large_data(&shared, &legacy);
+        relocation::flatten_textures(&shared);
+        if let Err(message) = commands::play_headless(&shared, game_id.as_deref()) {
+            state::log_error(&dirs, &format!("--play: {message}"));
+            gt4l_platform::dialog::error_box_ok("GT4Recomp", &message);
+        }
+        return;
+    }
     let shared_for_check = shared.clone();
     let guard_for_setup = guard.clone();
     let mut context = tauri::generate_context!();
@@ -289,4 +299,31 @@ fn main() {
     }
     // Clear Discord presence on launcher exit.
     state::lock(&shared).discord.on_launcher_exit();
+}
+
+/// The game `--play` asks for: the word after it (`gt4` or `spec2`), or `None` inside for the game selected in the
+/// launcher when no game is given. `None` outside when the launcher was not started with `--play`.
+fn headless_game(mut arguments: impl Iterator<Item = String>) -> Option<Option<String>> {
+    arguments.position(|argument| argument == "--play")?;
+    Some(arguments.next().filter(|game| !game.starts_with('-')))
+}
+
+#[cfg(test)]
+mod headless_tests {
+    use super::headless_game;
+
+    fn parse(arguments: &[&str]) -> Option<Option<String>> {
+        headless_game(arguments.iter().map(|argument| argument.to_string()))
+    }
+
+    #[test]
+    fn play_takes_the_game_after_it_or_the_selected_one() {
+        assert_eq!(parse(&[]), None);
+        assert_eq!(parse(&["--portable"]), None);
+        assert_eq!(parse(&["--play"]), Some(None));
+        assert_eq!(parse(&["--play", "gt4"]), Some(Some("gt4".to_string())));
+        assert_eq!(parse(&["--play", "spec2"]), Some(Some("spec2".to_string())));
+        assert_eq!(parse(&["--play", "--portable"]), Some(None));
+        assert_eq!(parse(&["--portable", "--play", "gt4"]), Some(Some("gt4".to_string())));
+    }
 }
