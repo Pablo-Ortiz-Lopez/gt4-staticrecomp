@@ -308,7 +308,8 @@ fn main() {
 /// The game `--play` asks for: the word after it (`gt4` or `spec2`), or `None` inside for the game selected in the
 /// launcher when no game is given. `None` outside when the launcher was not started with `--play`.
 fn headless_game(mut arguments: impl Iterator<Item = String>) -> Option<Option<String>> {
-    arguments.position(|argument| argument == "--play")?;
+    // `--jugar` is the fork's first name for it, kept for streaming hosts set up before the rename.
+    arguments.position(|argument| argument == "--play" || argument == "--jugar")?;
     Some(arguments.next().filter(|game| !game.starts_with('-')))
 }
 
@@ -329,5 +330,6 @@ mod headless_tests {
         assert_eq!(parse(&["--play", "spec2"]), Some(Some("spec2".to_string())));
         assert_eq!(parse(&["--play", "--portable"]), Some(None));
         assert_eq!(parse(&["--portable", "--play", "gt4"]), Some(Some("gt4".to_string())));
+        assert_eq!(parse(&["--jugar", "spec2"]), Some(Some("spec2".to_string())));
     }
 }
