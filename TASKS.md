@@ -3442,7 +3442,9 @@ menus and the Spec II course movies. Checks: CTest `native_disc_overlay`.
 ## Contributed from a fork: Spec II course movies (task number to be assigned by the maintainer)
 
 🧪 Waiting for owner test. docs/fork/COURSE-MOVIES.md. Builds on the disc overlays entry. A launcher option (off by
-default) gives Spec II's Course Select the course movies of the player's GT4 NTSC image: a disc overlay adds the movies
-after the end of the Spec II image, read from the GT4 image, and rewrites Spec II's `GT4.VOL` catalogue so `mpeg/main`
+default) gives Spec II's Course Select the course movies of the player's Gran Turismo 4 and of the asset discs
+(Settings > Games: Gran Turismo 4 of any region or Tourist Trophy, linked for assets only, not playable): a disc overlay
+adds the movies after the end of the Spec II image, read from those images, and rewrites Spec II's `GT4.VOL` catalogue so `mpeg/main`
 lists them (`gt4l_disc::spec2_movies`). No image is written or copied. Checks: unit tests of the catalogue pages, index
-and rebuild; an ignored test on real images.
+and rebuild, the asset disc list; an ignored test on real
+images. Confirmed in game with GT4 NTSC as source.

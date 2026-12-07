@@ -1165,3 +1165,9 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 }
 .ra-unsupported-title { font-weight: 600; color: var(--white); font-size: 14px; margin-bottom: 6px; }
 .ra-unsupported-desc { font-size: 13px; color: var(--silver); line-height: 1.45; }
+/* Fork: asset discs on the Games tab, laid out as the game rows (their own class: the games are counted by .game-row). */
+.asset-row { padding: 10px 0; }
+.asset-row .k { flex-wrap: wrap; row-gap: 2px; }
+.asset-row .k .val { display: block; }
+.asset-row .ctl { gap: 8px; display: flex; }
+.asset-row .ctl .btn { white-space: nowrap; }
