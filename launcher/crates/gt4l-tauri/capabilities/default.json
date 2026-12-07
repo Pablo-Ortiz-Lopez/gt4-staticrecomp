@@ -38,6 +38,8 @@
     "allow-asset-discs-list",
     "allow-asset-discs-add",
     "allow-asset-discs-remove",
+    "allow-asset-discs-convert",
+    "allow-asset-discs-choose-ffmpeg",
     "allow-get-controls",
     "allow-pad-status",
     "allow-capture-binding",

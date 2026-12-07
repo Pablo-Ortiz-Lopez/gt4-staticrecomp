@@ -34,6 +34,8 @@ replays_delete
 asset_discs_list
 asset_discs_add
 asset_discs_remove
+asset_discs_convert
+asset_discs_choose_ffmpeg
 get_controls
 pad_status
 capture_binding
