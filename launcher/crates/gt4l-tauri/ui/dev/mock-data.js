@@ -285,6 +285,8 @@
       values: [{ value: "stable", label: "Stable" }, { value: "beta", label: "Beta" }]
     };
   }
+  // Fork: imported media packs (Import adds one, Remove deletes it).
+  var mockPacks = [];
   var mockFfmpeg = null;
   var mockAssetDiscs = [{ path: "D:/Games/PS2/Gran Turismo 4 PAL.iso", ok: true, kind: "gt4", name: "Gran Turismo 4",
     region: "PAL", serial: "SCES-51719", course_movies: 1, other_format_movies: 57, converted_movies: 0, size_bytes: 5660540928 }];
@@ -903,23 +905,31 @@
       }
       // Fork: asset discs (one linked; Add links a sample Tourist Trophy, Remove unlinks).
       case "asset_discs_list":
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+        return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_convert":
         mockAssetDiscs.forEach(function (disc) { if (disc.path === args.path) { disc.converted_movies = disc.other_format_movies; } });
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+        return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_download_ffmpeg":
         mockFfmpeg = "C:\\Program Files\\GT4Recomp\\data\\tools\\ffmpeg\\ffmpeg.exe";
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+        return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_choose_ffmpeg":
         mockFfmpeg = "C:/Tools/ffmpeg/bin/ffmpeg.exe";
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+        return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_add":
         mockAssetDiscs.push({ path: "D:/Games/PS2/Tourist Trophy.iso", ok: true, kind: "tourist_trophy", name: "Tourist Trophy",
           region: "PAL", serial: "SCES-53361", course_movies: 0, other_format_movies: 36, size_bytes: 3173777408 });
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+        return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+      case "media_pack_export":
+        return { movies: 3, music: 33, bytes: 1153699718 };
+      case "media_pack_import":
+        mockPacks.push({ path: "C:/Games/GT4Recomp/data/media/GT4Recomp-media", name: "GT4Recomp-media", movies: 3, has_opening: true, music: 33, size_bytes: 1153699718 });
+        return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+      case "media_pack_remove":
+        mockPacks = mockPacks.filter(function (pack) { return pack.path !== args.path; });
+        return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_remove":
         mockAssetDiscs = mockAssetDiscs.filter(function (disc) { return disc.path !== args.path; });
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+        return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "replays_list":
         return libraryView("replays");
       case "replays_delete":

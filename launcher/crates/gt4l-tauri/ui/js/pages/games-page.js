@@ -187,6 +187,93 @@
         ])
       ]);
     }
+    // Fork: media packs (media_pack_export with media-export-progress, media_pack_import, media_pack_remove).
+    function packRow(pack) {
+      var detail = [GT4.t("games.pack_detail", { movies: pack.movies, music: pack.music }),
+        pack.has_opening ? GT4.t("games.pack_opening") : "", GT4.games.size(pack.size_bytes)].filter(Boolean).join(" · ");
+      return h("div", { class: "row asset-row" }, [
+        h("div", { class: "k" }, [
+          h("span", { text: pack.name }),
+          h("span", { class: "game-tag", text: GT4.t("games.pack_tag") }),
+          h("span", { class: "val", text: detail }),
+          h("span", { class: "game-image", title: pack.path, text: GT4.t("games.pack_at", { path: pack.path }) })
+        ]),
+        h("div", { class: "ctl" }, [
+          h("button", {
+            class: "btn small danger", type: "button",
+            on: {
+              click: function () {
+                GT4.backend.call("media_pack_remove", { path: pack.path }).then(function (view) {
+                  GT4.ui.toast(GT4.t("games.pack_removed"));
+                  paintAssets(view);
+                }, function (err) {
+                  GT4.ui.toast(GT4.errorText(err), true);
+                });
+              }
+            }
+          }, GT4.t("common.remove"))
+        ])
+      ]);
+    }
+    var exportButtonNow = null;
+    if (!GT4.games.mediaProgressListening) {
+      GT4.games.mediaProgressListening = true;
+      GT4.backend.listen("media-export-progress", function (payload) {
+        if (GT4.games.mediaProgress) {
+          GT4.games.mediaProgress(payload);
+        }
+      });
+    }
+    GT4.games.mediaProgress = function (payload) {
+      if (exportButtonNow && payload.total) {
+        exportButtonNow.textContent = GT4.t("games.pack_exporting", { percent: Math.floor(payload.done * 100 / payload.total) });
+      }
+    };
+    function exportButton() {
+      var button = h("button", {
+        class: "btn small", type: "button",
+        on: {
+          click: function () {
+            if (exportButtonNow) {
+              return;
+            }
+            exportButtonNow = button;
+            button.disabled = true;
+            GT4.backend.call("media_pack_export", {}).then(function (done) {
+              exportButtonNow = null;
+              button.disabled = false;
+              button.textContent = GT4.t("games.pack_export");
+              if (done) {
+                GT4.ui.toast(GT4.t("games.pack_exported", { movies: done.movies, music: done.music }));
+              }
+            }, function (err) {
+              exportButtonNow = null;
+              button.disabled = false;
+              button.textContent = GT4.t("games.pack_export");
+              GT4.ui.toast(GT4.errorText(err), true);
+            });
+          }
+        }
+      }, GT4.t("games.pack_export"));
+      return button;
+    }
+    function importButton() {
+      return h("button", {
+        class: "btn small", type: "button",
+        on: {
+          click: function () {
+            GT4.backend.call("media_pack_import", {}).then(function (view) {
+              if (view) {
+                GT4.ui.toast(GT4.t("games.pack_imported"));
+                paintAssets(view);
+              }
+            }, function (err) {
+              GT4.ui.toast(GT4.errorText(err), true);
+            });
+          }
+        }
+      }, GT4.t("games.pack_import"));
+    }
     function downloadButton(view) {
       var button = h("button", {
         class: "btn small", type: "button",
@@ -213,7 +300,10 @@
       view.discs.forEach(function (disc) {
         assets.appendChild(assetRow(disc));
       });
-      if (!view.discs.length) {
+      (view.packs || []).forEach(function (pack) {
+        assets.appendChild(packRow(pack));
+      });
+      if (!view.discs.length && !(view.packs || []).length) {
         assets.appendChild(h("p", { class: "note", text: GT4.t("games.assets_none") }));
       }
       assets.appendChild(h("div", { class: "advanced-foot" }, [
@@ -245,8 +335,11 @@
             }
           }
         }, GT4.t("games.ffmpeg_choose")),
-        ffmpegFound ? null : downloadButton(view)
+        ffmpegFound ? null : downloadButton(view),
+        view.discs.some(function (disc) { return disc.ok; }) ? exportButton() : null,
+        importButton()
       ]));
+      assets.appendChild(h("p", { class: "note", text: GT4.t("games.pack_note") }));
       var palLeft = view.discs.some(function (disc) {
         return disc.ok && disc.other_format_movies > (disc.converted_movies || 0);
       });
