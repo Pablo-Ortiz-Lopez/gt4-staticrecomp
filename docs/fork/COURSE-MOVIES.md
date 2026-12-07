@@ -118,8 +118,12 @@ image is the one changed):
 - Its opening is `mpeg/main/opening_us.pss` in the volume on its second layer, so that catalogue changes too: the
   overlay has one record per catalogue (both rewritten in place, each changed record looked up through the index).
 - NTSC Gran Turismo 4 plays 640x448 too, so the opening is the converted one, as for Spec II.
-- **Medium confidence:** the overlay is made from the real images (32 tracks; an ignored test in
-  `tests/spec2_movies_real.rs`, `GT4_NTSC_ISO`); not yet seen or heard in game.
+- **Confirmed** in game for the opening (v2.00 built from this branch, frames every 15 vblanks): the overlay lays 2
+  ranges and 34 extents, and the movie played is the PAL one. Both openings show the same pictures; they differ in
+  timing. The game's closing logo is bright from 193.0 s to 197.0 s of the movie, which matches the converted PAL movie
+  (193.0 to 197.25 s). The NTSC movie's logo runs from 192.0 to 194.75 s.
+- **High confidence** for the music: made from the real images (32 tracks; an ignored test in
+  `tests/spec2_movies_real.rs`, `GT4_NTSC_ISO`), the same way as Spec II's; not heard in game.
 
 Code: `launcher/crates/gt4l-disc/src/spec2_movies.rs` (catalogue format in its header comment). Checks: unit tests of
 the page reader and writer, the index lookup, the catalogue rebuild, the asset disc list, the movie layout (a
