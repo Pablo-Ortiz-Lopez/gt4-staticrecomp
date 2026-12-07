@@ -110,7 +110,7 @@
     // Fork: asset discs. Images the launcher only reads assets from (the course movies of Spec II); not playable, never
     // set up as a game. Commands: asset_discs_list, asset_discs_add (the picker), asset_discs_remove,
     // asset_discs_convert (a PAL disc's movies, with ffmpeg; progress in asset-convert-progress) and
-    // asset_discs_choose_ffmpeg.
+    // asset_discs_choose_ffmpeg, asset_discs_download_ffmpeg (the pinned build, only when the player asks).
     var assets = h("div", { class: "games-list asset-discs" });
     var ffmpegFound = null;
     var converting = {};
@@ -187,6 +187,26 @@
         ])
       ]);
     }
+    function downloadButton(view) {
+      var button = h("button", {
+        class: "btn small", type: "button",
+        on: {
+          click: function () {
+            button.disabled = true;
+            button.textContent = GT4.t("games.ffmpeg_downloading");
+            GT4.backend.call("asset_discs_download_ffmpeg", {}).then(function (next) {
+              GT4.ui.toast(GT4.t("games.ffmpeg_downloaded"));
+              paintAssets(next);
+            }, function (err) {
+              GT4.ui.toast(GT4.errorText(err), true);
+              button.disabled = false;
+              button.textContent = GT4.t("games.ffmpeg_download", { size: GT4.games.size(view.ffmpeg_download_bytes) });
+            });
+          }
+        }
+      }, GT4.t("games.ffmpeg_download", { size: GT4.games.size(view.ffmpeg_download_bytes) }));
+      return button;
+    }
     function paintAssets(view) {
       ffmpegFound = view.ffmpeg || null;
       GT4.ui.clear(assets);
@@ -224,7 +244,8 @@
               });
             }
           }
-        }, GT4.t("games.ffmpeg_choose"))
+        }, GT4.t("games.ffmpeg_choose")),
+        ffmpegFound ? null : downloadButton(view)
       ]));
       var palLeft = view.discs.some(function (disc) {
         return disc.ok && disc.other_format_movies > (disc.converted_movies || 0);

@@ -42,9 +42,11 @@ usable until converted, and left out.
 them in `<data>\games\spec2\converted-movies\<image name>\<course>.pss`; Play then reads that folder right after its
 disc (`launcher/crates/gt4l-disc/src/pal_movies.rs`, `pss.rs`).
 
-- ffmpeg is a separate free program the launcher runs as its own process and never includes: the one chosen with
-  **Choose ffmpeg…** (kept in `ffmpeg-path.txt` next to `settings.toml`), else an `ffmpeg.exe` on `PATH`. Without one
-  the button is off and the section says why.
+- ffmpeg is a separate free program (GPL) the launcher runs as its own process and never includes, as the PCSX2 GS
+  (decision 0070). It is, in order: the one chosen with **Choose ffmpeg…** (kept in `ffmpeg-path.txt` next to
+  `settings.toml`); the one **Download ffmpeg** fetched when the player asked (one pinned build, gyan.dev's essentials
+  9.1 from `GyanD/codexffmpeg` on GitHub, 119,467,219 bytes, SHA-256 checked before use; only `ffmpeg.exe` is kept, in
+  `<data>\tools\ffmpeg`); an `ffmpeg.exe` on `PATH`. Without one the button is off and the section says why.
 - Each movie's video is taken out of its `.pss`, re-encoded to 640x448 at 29.97 fps (lanczos scaling) at a constant
   9 Mbit/s with closed groups of 18 pictures and two B pictures (with a variable rate the PS2's picture decoder shows
   black or stalls: **Confirmed** with the PAL intro), the repeated sequence headers ffmpeg writes are dropped and the

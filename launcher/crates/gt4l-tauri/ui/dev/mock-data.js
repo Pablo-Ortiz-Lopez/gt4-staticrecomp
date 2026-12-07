@@ -991,20 +991,23 @@
       }
       // Fork: asset discs (one linked; Add links a sample Tourist Trophy, Remove unlinks).
       case "asset_discs_list":
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg };
+        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_convert":
         mockAssetDiscs.forEach(function (disc) { if (disc.path === args.path) { disc.converted_movies = disc.other_format_movies; } });
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg };
+        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
+      case "asset_discs_download_ffmpeg":
+        mockFfmpeg = "C:\\Program Files\\GT4Recomp\\data\\tools\\ffmpeg\\ffmpeg.exe";
+        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_choose_ffmpeg":
         mockFfmpeg = "C:/Tools/ffmpeg/bin/ffmpeg.exe";
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg };
+        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_add":
         mockAssetDiscs.push({ path: "D:/Games/PS2/Tourist Trophy.iso", ok: true, kind: "tourist_trophy", name: "Tourist Trophy",
           region: "PAL", serial: "SCES-53361", course_movies: 0, other_format_movies: 36, size_bytes: 3173777408 });
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg };
+        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_remove":
         mockAssetDiscs = mockAssetDiscs.filter(function (disc) { return disc.path !== args.path; });
-        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg };
+        return { discs: mockAssetDiscs, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "replays_list":
         return libraryView("replays");
       case "replays_delete":
