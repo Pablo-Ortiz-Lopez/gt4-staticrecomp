@@ -300,6 +300,16 @@ pub const SETTINGS: &[SettingDef] = &[
         default: "on",
         connected: true,
     },
+    SettingDef {
+        id: "spec2_course_movies",
+        page: Page::General,
+        group: "Spec II",
+        title: "Course movies in Spec II",
+        info: "On, Spec II's Course Select plays each course's movie, read from your Gran Turismo 4 (NTSC) disc image, which must be set up in the launcher too. No disc image is changed or copied. Off, the course preview stays still, as on the Spec II disc.",
+        kind: TOGGLE,
+        default: "off",
+        connected: true,
+    },
 ];
 
 /// Settings that earlier launchers stored and that are now fixed (owner, 2026-10-21). A value of one of these in

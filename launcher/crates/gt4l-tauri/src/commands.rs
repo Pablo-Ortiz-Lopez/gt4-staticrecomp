@@ -442,6 +442,24 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         // For Spec II force RA off after inherited GT4_RA_* values are removed; do not send its process credentials,
         // original-game hash or enabled RA options. Native target guard stays intact.
         extra.push(("GT4_RA_ENABLED".into(), "0".into()));
+        // Fork: Spec II's course movies, read from the Gran Turismo 4 image set up in the launcher
+        // (`gt4l_disc::spec2_movies`) and laid over the disc through their own overlay. Without a usable GT4 image Play
+        // goes on without them and the log says why.
+        if state.config.settings.is_on("spec2_course_movies") {
+            let overlay = match state.installed_of(&games::GT4) {
+                Installed::Ready { image, .. } => gt4l_platform::disk::game_readable_path(&image)
+                    .ok_or_else(|| "the Gran Turismo 4 image cannot be read".to_string())
+                    .and_then(|gt4| gt4l_disc::spec2_movies::ensure_overlay(&disc, &gt4, &dirs.prepared())),
+                _ => Err("Gran Turismo 4 is not set up in the launcher".to_string()),
+            };
+            match overlay {
+                Ok(overlay) => {
+                    state::log(&dirs, &format!("course movies: on ({})", overlay.display()));
+                    extra.push(("GT4_DISC_OVERLAY_MOVIES".into(), overlay.display().to_string()));
+                }
+                Err(error) => state::log_warn(&dirs, &format!("course movies: off for this session ({error})")),
+            }
+        }
     }
     // GSdx runs the game (decision 0070) unless the player chose CoreGS 2.0 (in the game executable): without a
     // verified GSdx such a session stops here with the error.

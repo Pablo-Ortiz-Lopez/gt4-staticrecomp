@@ -240,6 +240,8 @@
   "setting.discord_rich_presence.help": "Mostra no seu perfil do Discord que você está jogando Gran Turismo 4 ou Gran Turismo 4 Spec II enquanto o jogo roda. Mostra o nome do jogo, o GT4Recomp e o tempo da sessão. Nenhum modo, pista, carro, save, conta ou caminho é compartilhado. Ligado por padrão; desligue para manter sua jogatina privada.",
   "setting.check_vu_code.label": "Verificar código VU compilado",
   "setting.check_vu_code.help": "Compara o código compilado da unidade vetorial com a referência enquanto você joga. Mais lento.",
+  "setting.spec2_course_movies.label": "Vídeos dos circuitos no Spec II",
+  "setting.spec2_course_movies.help": "Ligado, a seleção de circuito do Spec II mostra o vídeo de cada circuito, lido da sua imagem do Gran Turismo 4 (NTSC), que também precisa estar configurada no launcher. Nenhuma imagem de disco é alterada ou copiada. Desligado, a prévia do circuito fica parada, como no disco do Spec II.",
   "choice.check_vu_code.off": "Desligado",
   "choice.check_vu_code.100": "A cada 100 chamadas",
   "choice.check_vu_code.1000": "A cada 1000 chamadas",

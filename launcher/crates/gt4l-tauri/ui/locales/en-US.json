@@ -240,6 +240,8 @@
   "setting.discord_rich_presence.help": "Shows that you are playing Gran Turismo 4 or Gran Turismo 4 Spec II in your Discord profile while a game runs. Shows the game name, GT4Recomp and the session time. No mode, track, car, save, account or path is shared. On by default; turn it off to keep your play private.",
   "setting.check_vu_code.label": "Check compiled VU code",
   "setting.check_vu_code.help": "Compares compiled vector-unit code with the reference while playing. Slower.",
+  "setting.spec2_course_movies.label": "Course movies in Spec II",
+  "setting.spec2_course_movies.help": "On, Spec II's Course Select plays each course's movie, read from your Gran Turismo 4 (NTSC) disc image, which must be set up in the launcher too. No disc image is changed or copied. Off, the course preview stays still, as on the Spec II disc.",
   "choice.check_vu_code.off": "Off",
   "choice.check_vu_code.100": "Every 100th call",
   "choice.check_vu_code.1000": "Every 1000th call",
