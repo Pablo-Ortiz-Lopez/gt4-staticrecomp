@@ -11,6 +11,7 @@
 //! The encode is a constant rate of 9 Mbit/s (the rate of the disc's movies), closed groups of 18 pictures with two
 //! B pictures: with a variable rate the PS2's picture decoder shows black or stalls (**Confirmed** with the PAL intro).
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -80,15 +81,26 @@ fn encode(ffmpeg: &Path, video: &[u8]) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
-/// Converts every course movie of `image` that Spec II cannot play into `folder` (one `<course>.pss` each; a movie
-/// already there is kept). `progress` gets (done, total) after each movie. A movie is written under a temporary name
+/// Converts the course movies of `image` that Spec II cannot play into `folder` (one `<course>.pss` each; a movie
+/// already there is kept): all of them, or with `only` those it names (`spec2_movies::movies_needed`). `progress` gets (done, total) after each movie. A movie is written under a temporary name
 /// and renamed when whole, so a stopped conversion never leaves a broken movie.
-pub fn convert(image: &Path, ffmpeg: &Path, folder: &Path, mut progress: impl FnMut(usize, usize)) -> Result<Converted, String> {
+pub fn convert(
+    image: &Path,
+    ffmpeg: &Path,
+    folder: &Path,
+    only: Option<&BTreeSet<String>>,
+    mut progress: impl FnMut(usize, usize),
+) -> Result<Converted, String> {
     let mut disc = SourceDisc::open(image)?;
     fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    let total = disc.other.len();
     let mut result = Converted::default();
-    let others: Vec<_> = disc.other.iter().map(|(course, movie)| (course.clone(), *movie)).collect();
+    let others: Vec<_> = disc
+        .other
+        .iter()
+        .filter(|(course, _)| only.map_or(true, |names| names.contains(*course)))
+        .map(|(course, movie)| (course.clone(), *movie))
+        .collect();
+    let total = others.len();
     for (done, (course, movie)) in others.into_iter().enumerate() {
         let target = folder.join(format!("{course}.pss"));
         if target.exists() {
