@@ -2,6 +2,7 @@
 //! `CORE.GT4` extraction, the ELF rebuild (a port of `scripts/ee_producer.py`) and the prepared folder.
 //! No UI here; the launcher runs [`setup::run`] on a worker thread and shows its progress.
 
+pub mod asset_discs;
 pub mod cnf;
 pub mod elf;
 pub mod identify;

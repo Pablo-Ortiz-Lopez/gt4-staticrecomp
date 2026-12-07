@@ -1198,3 +1198,9 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 .ed-subhead { font: 500 11px var(--label); letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); margin: 14px 0 4px; }
 .ed-check-row { cursor: pointer; }
 .ed-check { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+/* Fork: asset discs on the Games tab, laid out as the game rows (their own class: the games are counted by .game-row). */
+.asset-row { padding: 10px 0; }
+.asset-row .k { flex-wrap: wrap; row-gap: 2px; }
+.asset-row .k .val { display: block; }
+.asset-row .ctl { gap: 8px; display: flex; }
+.asset-row .ctl .btn { white-space: nowrap; }

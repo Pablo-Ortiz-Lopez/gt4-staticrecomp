@@ -1,6 +1,7 @@
 /*
  * Settings > Games (TASK-101): the two games, installed or not, the disc image each reads, its size and where it is.
  * Commands (js/games.js): games_list, setup_choose_disc + setup_start (Install, Update), games_remove.
+ * Fork: below the games, the asset discs (asset_discs_list, asset_discs_add, asset_discs_remove): not playable.
  *   - Install: opens the disc picker for that game and runs its setup (the Setup page shows the progress).
  *   - Update: the same with a new disc image; it is checked and replaces the old link only when it passes.
  *   - Remove: deletes the prepared files of that game (and the launcher's own copy of the image, in an older install), after
@@ -105,6 +106,74 @@
       text: GT4.t("games.page_note")
     }));
     content.appendChild(list);
+
+    // Fork: asset discs. Images the launcher only reads assets from (the course movies of Spec II); not playable, never
+    // set up as a game. Commands: asset_discs_list, asset_discs_add (the picker), asset_discs_remove.
+    var assets = h("div", { class: "games-list asset-discs" });
+    function assetRow(disc) {
+      var name = disc.ok ? disc.name + (disc.region ? " (" + disc.region + ")" : "") : disc.path.split(/[\\/]/).pop();
+      var detail = disc.ok
+        ? [disc.serial, GT4.t("games.asset_movies", { count: disc.course_movies }),
+          disc.other_format_movies ? GT4.t("games.asset_pal_movies", { count: disc.other_format_movies }) : "",
+          GT4.games.size(disc.size_bytes)].filter(Boolean).join(" · ")
+        : GT4.t("games.asset_missing", { reason: disc.reason });
+      return h("div", { class: "row asset-row" }, [
+        h("div", { class: "k" }, [
+          h("span", { text: name }),
+          h("span", { class: "game-tag", text: GT4.t("games.assets_tag") }),
+          h("span", { class: "val", text: detail }),
+          h("span", { class: "game-image", title: disc.path, text: GT4.t("games.image_at", { path: disc.path }) })
+        ]),
+        h("div", { class: "ctl" }, [
+          h("button", {
+            class: "btn small danger", type: "button",
+            on: {
+              click: function () {
+                GT4.backend.call("asset_discs_remove", { path: disc.path }).then(function (view) {
+                  GT4.ui.toast(GT4.t("games.asset_removed"));
+                  paintAssets(view);
+                }, function (err) {
+                  GT4.ui.toast(GT4.errorText(err), true);
+                });
+              }
+            }
+          }, GT4.t("common.remove"))
+        ])
+      ]);
+    }
+    function paintAssets(view) {
+      GT4.ui.clear(assets);
+      view.discs.forEach(function (disc) {
+        assets.appendChild(assetRow(disc));
+      });
+      if (!view.discs.length) {
+        assets.appendChild(h("p", { class: "note", text: GT4.t("games.assets_none") }));
+      }
+      assets.appendChild(h("div", { class: "advanced-foot" }, [
+        h("button", {
+          class: "btn small", type: "button",
+          on: {
+            click: function () {
+              GT4.backend.call("asset_discs_add", {}).then(function (added) {
+                if (added) {
+                  paintAssets(added);
+                }
+              }, function (err) {
+                GT4.ui.toast(GT4.errorText(err), true);
+              });
+            }
+          }
+        }, GT4.t("games.assets_add"))
+      ]));
+    }
+    content.appendChild(h("section", { class: "settings-section" }, [
+      h("h2", { class: "section-head", text: GT4.t("games.assets_title") }),
+      h("p", { class: "note", text: GT4.t("games.assets_note") }),
+      assets
+    ]));
+    GT4.backend.call("asset_discs_list", {}).then(paintAssets, function (err) {
+      GT4.ui.toast(GT4.errorText(err), true);
+    });
 
     host.hints([]);
     host.entry(function () { return firstButton || content.querySelector("button"); });

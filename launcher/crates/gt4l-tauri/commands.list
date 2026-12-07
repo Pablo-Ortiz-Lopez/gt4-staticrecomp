@@ -31,6 +31,9 @@ save_editor_export_region
 replays_list
 replays_import
 replays_delete
+asset_discs_list
+asset_discs_add
+asset_discs_remove
 get_controls
 pad_status
 capture_binding

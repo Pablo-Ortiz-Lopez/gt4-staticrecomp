@@ -442,15 +442,21 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         // For Spec II force RA off after inherited GT4_RA_* values are removed; do not send its process credentials,
         // original-game hash or enabled RA options. Native target guard stays intact.
         extra.push(("GT4_RA_ENABLED".into(), "0".into()));
-        // Fork: Spec II's course movies, read from the Gran Turismo 4 image set up in the launcher
-        // (`gt4l_disc::spec2_movies`) and laid over the disc through their own overlay. Without a usable GT4 image Play
-        // goes on without them and the log says why.
+        // Fork: Spec II's course movies, read from the Gran Turismo 4 image set up in the launcher and from the asset discs
+        // (Settings > Games; `gt4l_disc::spec2_movies`: each gives the courses the ones before it lack), laid over
+        // the disc through their own overlay. Without a usable source Play goes on without them and the log says why.
         if state.config.settings.is_on("spec2_course_movies") {
-            let overlay = match state.installed_of(&games::GT4) {
-                Installed::Ready { image, .. } => gt4l_platform::disk::game_readable_path(&image)
-                    .ok_or_else(|| "the Gran Turismo 4 image cannot be read".to_string())
-                    .and_then(|gt4| gt4l_disc::spec2_movies::ensure_overlay(&disc, &gt4, &dirs.prepared())),
-                _ => Err("Gran Turismo 4 is not set up in the launcher".to_string()),
+            let mut sources = Vec::new();
+            if let Installed::Ready { image, .. } = state.installed_of(&games::GT4) {
+                sources.extend(gt4l_platform::disk::game_readable_path(&image));
+            }
+            for asset in gt4l_disc::asset_discs::load(&config_folder(&state)) {
+                sources.extend(gt4l_platform::disk::game_readable_path(&asset));
+            }
+            let overlay = if sources.is_empty() {
+                Err("no Gran Turismo 4 set up and no asset disc linked".to_string())
+            } else {
+                gt4l_disc::spec2_movies::ensure_overlay(&disc, &sources, &dirs.prepared())
             };
             match overlay {
                 Ok(overlay) => {
@@ -1082,6 +1088,67 @@ pub async fn saves_import(app: AppHandle, game: Option<String>, shared: State<'_
 #[tauri::command]
 pub async fn replays_import(app: AppHandle, game: Option<String>, shared: State<'_, Shared>) -> Result<Option<LibraryView>, String> {
     import_with_picker(app, shared.inner().clone(), Kind::Replays, game).await
+}
+
+/// Fork: the folder of `settings.toml`, where the asset disc list is kept.
+fn config_folder(state: &state::AppState) -> PathBuf {
+    state.user_dirs.config_file().parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// Fork: the asset discs (Settings > Games), each as `{path, ok, kind, name, region, serial, course_movies, size_bytes}`
+/// when it can be read, or `{path, ok: false, reason}`.
+fn asset_discs_view(config: &Path) -> Value {
+    let discs: Vec<Value> = gt4l_disc::asset_discs::load(config)
+        .into_iter()
+        .map(|path| match gt4l_disc::asset_discs::identify(&path) {
+            Ok(disc) => {
+                let mut row = json!(disc);
+                row["path"] = json!(path.display().to_string());
+                row["ok"] = json!(true);
+                row
+            }
+            Err(reason) => json!({ "path": path.display().to_string(), "ok": false, "reason": reason }),
+        })
+        .collect();
+    json!({ "discs": discs })
+}
+
+#[tauri::command]
+pub fn asset_discs_list(shared: State<'_, Shared>) -> Value {
+    asset_discs_view(&config_folder(&lock(&shared)))
+}
+
+/// Fork: opens the disc picker and links the image as an asset disc when it is one; the answer is the new list, or
+/// `None` when the picker is closed. A disc that is not an asset disc is refused with the reason.
+#[tauri::command]
+pub async fn asset_discs_add(app: AppHandle, shared: State<'_, Shared>) -> Result<Option<Value>, String> {
+    let config = config_folder(&lock(&shared));
+    tauri::async_runtime::spawn_blocking(move || {
+        let language = state::current_language();
+        let picked = app
+            .dialog()
+            .file()
+            .set_title(messages::text("games.asset_picker_title", language))
+            .add_filter(messages::text("setup.picker_filter", language), &["iso"])
+            .blocking_pick_file();
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|error| error.to_string())?;
+        gt4l_disc::asset_discs::add(&config, &path)
+            .map_err(|reason| messages::render("games.asset_refused", language, &[("reason", &reason)]))?;
+        Ok(Some(asset_discs_view(&config)))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Fork: unlinks an asset disc; the image itself is not touched.
+#[tauri::command]
+pub fn asset_discs_remove(path: String, shared: State<'_, Shared>) -> Result<Value, String> {
+    let config = config_folder(&lock(&shared));
+    gt4l_disc::asset_discs::remove(&config, Path::new(&path))?;
+    Ok(asset_discs_view(&config))
 }
 
 /// The game the page shows for an import: the page's answer when it names a game of the launcher, else the selected one.

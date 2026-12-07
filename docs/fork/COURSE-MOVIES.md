@@ -1,0 +1,55 @@
+# Fork: Spec II course movies and asset discs
+
+Spec II's Course Select shows a still picture where GT4 plays a short movie of each course: the game asks for
+`mpeg/main/<course code>.pss` as GT4 does, but the Spec II disc carries only five of those movies. Gran Turismo 4 keeps
+one movie per course in the `GT4.VOL` of its second layer; Tourist Trophy keeps the courses it shares with GT4 as
+`tt_<course>.pss`. Spec II is NTSC, so only NTSC movies play (see below).
+
+## Asset discs
+
+**Settings > Games > Asset discs** links disc images the launcher only reads assets from. They are not playable and
+never set up as a game: the section says so, each row carries an "Assets only" tag, and the launcher reads them where
+they are, without copying or changing them. Add accepts Gran Turismo 4 of any region and Tourist Trophy (identified by
+the volume, the `SYSTEM.CNF` serial and the course movies its catalogue lists) and refuses any other disc with the
+reason. The list keeps only the paths, in `asset-discs.json` next to `settings.toml`
+(`launcher/crates/gt4l-disc/src/asset_discs.rs`).
+
+## Course movies
+
+With **Settings > General > Course movies in Spec II** on (off by default), Play writes a disc overlay (version 2, see
+[DISC-OVERLAY.md](DISC-OVERLAY.md)) and passes it in `GT4_DISC_OVERLAY_MOVIES`. The sources are, in order, the Gran
+Turismo 4 image set up in the launcher, then the asset discs in the order they were added; each gives the courses the
+ones before it have no movie for.
+
+- the movies are added after the end of the Spec II image, read straight from the source images (nothing is copied);
+- Spec II's `GT4.VOL` catalogue is rewritten so `mpeg/main` lists them: the leaf holding that folder is split into the
+  leaves the new records need and its parent index page points to them (split too when full, the root then gets the
+  new separator);
+- every new record is then looked up through the index as the game does, and every movie must start with an MPEG pack
+  header, before the overlay is written.
+
+Courses no source has a movie for take the movie of the same place (for example the gymkhana layouts, the 24-hour
+Sarthe, the Test Course lengths, `r_` reversed layouts).
+
+Only movies in Spec II's own picture size (640x448, NTSC at 29.97 fps) are used. A PAL disc's course movies are
+640x512 at 25 fps, and Spec II's movie player stops the game on them (**Confirmed**: with GT4 PAL as the source the game
+halted on entering World Circuits, "missing code at 0x803F3F3E"); they are counted apart, shown on the Games tab as not
+usable yet, and left out. Using them needs a conversion to NTSC first. With the Spec II 1.10 images (112 courses),
+measured:
+
+| Sources | Courses with a movie | Movies read | Left out (PAL) |
+|---|---|---|---|
+| GT4 NTSC | 102 | 59 (about 1.6 GB, never copied) | 0 |
+| GT4 PAL | 6 | 1 | 57 |
+| GT4 PAL, then GT4 NTSC | 102 | 59 | 57 |
+| Tourist Trophy (PAL) | 0 | 0 | 36 |
+
+Confirmed in game (Spec II 1.10, GT4 NTSC as source): World Circuits plays the movies of Tsukuba Wet and Fuji Speedway
+90's in the course preview.
+
+The overlay is made again when any image changes (`course-movies.key` next to it in the prepared folder). Without a
+usable source Play goes on without the movies and the log says why.
+
+Code: `launcher/crates/gt4l-disc/src/spec2_movies.rs` (catalogue format in its header comment). Checks: unit tests of
+the page reader and writer, the index lookup, the catalogue rebuild and the asset disc list; `tests/spec2_movies_real.rs`
+(ignored) makes the overlay from real images given in `GT4_SPEC2_ISO` and `GT4_MOVIE_SOURCES`.

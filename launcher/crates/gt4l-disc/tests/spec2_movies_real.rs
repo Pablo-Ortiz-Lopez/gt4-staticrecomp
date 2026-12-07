@@ -1,5 +1,6 @@
-//! The course movies overlay made from real disc images (ignored unless both are given):
-//! `GT4_SPEC2_ISO=<Spec II 1.10 image> GT4_NTSC_ISO=<GT4 NTSC image> cargo test -p gt4l-disc --test spec2_movies_real -- --ignored`
+//! The course movies overlay made from real disc images (ignored unless given):
+//! `GT4_SPEC2_ISO=<Spec II 1.10 image> GT4_MOVIE_SOURCES=<image>;<image>... cargo test -p gt4l-disc --test spec2_movies_real -- --ignored`
+//! (sources in order: Gran Turismo 4 NTSC or PAL, Tourist Trophy).
 
 use std::path::PathBuf;
 
@@ -7,19 +8,20 @@ use gt4l_disc::spec2_movies;
 
 #[test]
 #[ignore]
-fn the_overlay_gives_every_course_a_movie_from_the_gt4_image() {
-    let (Some(spec2), Some(gt4)) = (std::env::var_os("GT4_SPEC2_ISO"), std::env::var_os("GT4_NTSC_ISO")) else {
-        panic!("give GT4_SPEC2_ISO and GT4_NTSC_ISO");
+fn the_overlay_gives_the_courses_movies_from_the_source_discs() {
+    let (Some(spec2), Some(sources)) = (std::env::var_os("GT4_SPEC2_ISO"), std::env::var("GT4_MOVIE_SOURCES").ok()) else {
+        panic!("give GT4_SPEC2_ISO and GT4_MOVIE_SOURCES");
     };
-    let (bytes, summary) = spec2_movies::overlay_bytes(&PathBuf::from(&spec2), &PathBuf::from(&gt4)).unwrap();
+    let spec2 = PathBuf::from(spec2);
+    let sources: Vec<PathBuf> = sources.split(';').map(PathBuf::from).collect();
+    let (bytes, summary) = spec2_movies::overlay_bytes(&spec2, &sources).unwrap();
     println!("{summary:?}, overlay {} bytes", bytes.len());
     assert_eq!(&bytes[..8], b"GT4DOVL2");
-    assert!(summary.new_records > 40, "most Spec II courses get a movie");
-    assert!(summary.movies <= summary.new_records);
+    assert!(summary.new_records > 0, "some Spec II course gets a movie");
+    assert_eq!(summary.from_each.iter().sum::<usize>(), summary.new_records);
     let folder = std::env::temp_dir().join(format!("gt4-movies-test-{}", std::process::id()));
-    let out = spec2_movies::ensure_overlay(&PathBuf::from(&spec2), &PathBuf::from(&gt4), &folder).unwrap();
+    let out = spec2_movies::ensure_overlay(&spec2, &sources, &folder).unwrap();
     assert_eq!(std::fs::read(&out).unwrap(), bytes, "the written overlay is the one made");
-    let again = spec2_movies::ensure_overlay(&PathBuf::from(&spec2), &PathBuf::from(&gt4), &folder).unwrap();
-    assert_eq!(again, out);
+    assert_eq!(spec2_movies::ensure_overlay(&spec2, &sources, &folder).unwrap(), out);
     std::fs::remove_dir_all(&folder).unwrap();
 }

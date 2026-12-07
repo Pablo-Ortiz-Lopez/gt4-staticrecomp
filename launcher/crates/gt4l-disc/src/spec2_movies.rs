@@ -59,12 +59,18 @@ const ALIASES: &[(&str, &str)] = &[
 ];
 
 /// What an overlay adds: the courses that get a movie and the GT4 movies read for them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Summary {
     pub courses: usize,
     pub new_records: usize,
     pub movies: usize,
     pub movie_bytes: u64,
+    /// Courses that take their movie from each source disc, in the order given.
+    pub from_each: Vec<usize>,
+    /// Source discs that could not be used, with why.
+    pub refused: Vec<String>,
+    /// Course movies of the sources left out because Spec II cannot play their picture size (PAL discs).
+    pub other_format: usize,
 }
 
 fn read_at(file: &mut File, offset: u64, length: usize) -> Result<Vec<u8>, String> {
@@ -367,15 +373,81 @@ fn fnv1a64(data: &[u8]) -> u64 {
     data.iter().fold(0xCBF2_9CE4_8422_2325u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01B3))
 }
 
+/// The picture size of Spec II's own movies (NTSC, 29.97 frames per second).
+const SPEC2_PICTURE: (u16, u16) = (640, 448);
+
+/// The picture size in the first MPEG sequence header of the movie at `offset` (in its first 256 KiB).
+fn picture_size(file: &mut File, offset: u64) -> Option<(u16, u16)> {
+    let head = read_at(file, offset, 256 << 10).ok()?;
+    let at = head.windows(4).position(|w| w == [0x00, 0x00, 0x01, 0xB3])?;
+    let bytes = head.get(at + 4..at + 7)?;
+    Some((u16::from(bytes[0]) << 4 | u16::from(bytes[1]) >> 4, u16::from(bytes[1] & 15) << 8 | u16::from(bytes[2])))
+}
+
 struct Extent {
     offset: u64,
     length: u64,
+    source: usize,
     source_offset: u64,
 }
 
-/// The overlay (version 2) that gives Spec II's Course Select the course movies of the GT4 image, and what it adds.
-/// Both images are only read.
-pub fn overlay_bytes(spec2: &Path, gt4: &Path) -> Result<(Vec<u8>, Summary), String> {
+/// A disc the movies are read from: Gran Turismo 4 (NTSC or PAL; the movies are in the `GT4.VOL` of its second layer)
+/// or Tourist Trophy (one layer; its course movies are named `tt_<course>`). `movies` maps a course name to its record.
+struct SourceDisc {
+    path: PathBuf,
+    file: File,
+    size: u64,
+    data_start: u64,
+    movies: BTreeMap<String, Vec<u8>>,
+    /// Course movies left out because Spec II cannot play them (another picture size: the PAL discs' 640x512 at 25 fps).
+    other_format: usize,
+}
+
+impl SourceDisc {
+    fn open(path: &Path) -> Result<SourceDisc, String> {
+        let mut file = File::open(path).map_err(|error| error.to_string())?;
+        let size = file.metadata().map_err(|error| error.to_string())?.len();
+        let pvd = read_at(&mut file, 16 * SECTOR, PAGE)?;
+        if &pvd[..6] != b"CD001" {
+            return Err("not a disc image".into());
+        }
+        let volume = String::from_utf8_lossy(&pvd[40..72]).trim().to_string();
+        let layer0 = u64::from(u32_at(&pvd, 80)?);
+        // A second layer's volume descriptor is in the 64 sectors after those the first one counts, as the runtime
+        // finds it; the layer starts 16 sectors before it.
+        let layer1 = (layer0..layer0 + 64)
+            .find(|sector| read_at(&mut file, sector * SECTOR, 6).is_ok_and(|bytes| bytes == b"CD001"))
+            .map(|sector| sector - 16);
+        let (start, prefix) = match (volume.as_str(), layer1) {
+            ("TOURISTTROPHY", _) => (0, "tt_"),
+            (_, Some(layer1)) if volume.starts_with("GRANTURISMO4") || volume.starts_with("GT4") => (layer1, ""),
+            _ => return Err(format!("not Gran Turismo 4 or Tourist Trophy (volume {volume})")),
+        };
+        let catalogue = find_catalogue(&mut file, start * SECTOR, 1 << 30)?;
+        let data_start = catalogue.data_start();
+        let mut movies = BTreeMap::new();
+        let mut other_format = 0;
+        for (key, meta, _) in records(&catalogue.pages)? {
+            if key.len() > 8 && key.ends_with(b".pss") && meta.first() == Some(&1) {
+                let name = String::from_utf8_lossy(&key[4..key.len() - 4]).into_owned();
+                if let Some(course) = name.strip_prefix(prefix) {
+                    let (page, _, _) = file_fields(&meta)?;
+                    if picture_size(&mut file, data_start + u64::from(page) * SECTOR) == Some(SPEC2_PICTURE) {
+                        movies.insert(course.to_string(), meta);
+                    } else {
+                        other_format += 1;
+                    }
+                }
+            }
+        }
+        Ok(SourceDisc { path: path.to_path_buf(), file, size, data_start, movies, other_format })
+    }
+}
+
+/// The overlay (version 2) that gives Spec II's Course Select the course movies of the source discs (Gran Turismo 4
+/// NTSC or PAL, Tourist Trophy; each one gives the courses the ones before it have no movie for), and what it adds.
+/// Every image is only read; a source that is not one of those discs is left out and named in the summary.
+pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summary), String> {
     let mut image = File::open(spec2).map_err(|error| format!("{}: {error}", spec2.display()))?;
     let disc_size = image.metadata().map_err(|error| error.to_string())?.len();
     if disc_size % SECTOR != 0 {
@@ -420,67 +492,68 @@ pub fn overlay_bytes(spec2: &Path, gt4: &Path) -> Result<(Vec<u8>, Summary), Str
         }
     }
 
-    // GT4: layer 1's volume descriptor is in the 64 sectors after those the first one counts, as the runtime finds it;
-    // layer 1 starts 16 sectors before it.
-    let mut source = File::open(gt4).map_err(|error| format!("{}: {error}", gt4.display()))?;
-    let source_size = source.metadata().map_err(|error| error.to_string())?.len();
-    let pvd = read_at(&mut source, 16 * SECTOR, PAGE).map_err(|error| format!("GT4: {error}"))?;
-    let layer0 = u64::from(u32_at(&pvd, 80)?);
-    let layer1 = (layer0..layer0 + 64)
-        .find(|sector| read_at(&mut source, sector * SECTOR, 6).is_ok_and(|bytes| bytes == b"\x01CD001"))
-        .map(|sector| sector - 16)
-        .ok_or("GT4: this image has no second layer (the course movies live there)")?;
-    let gt4_catalogue = find_catalogue(&mut source, layer1 * SECTOR, 1 << 30).map_err(|error| format!("GT4: {error}"))?;
-    let gt4_data = gt4_catalogue.data_start();
-    let mut gt4_movies: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    for (key, meta, _) in records(&gt4_catalogue.pages)? {
-        if key.ends_with(b".pss") && meta.first() == Some(&1) && key.len() > 8 {
-            gt4_movies.insert(String::from_utf8_lossy(&key[4..key.len() - 4]).into_owned(), meta);
+    // The source discs, in order: each gives the courses the ones before it have no movie for.
+    let mut opened: Vec<SourceDisc> = Vec::new();
+    let mut refused: Vec<String> = Vec::new();
+    for path in sources {
+        match SourceDisc::open(path) {
+            Ok(disc) => opened.push(disc),
+            Err(error) => refused.push(format!("{}: {error}", path.display())),
         }
     }
 
-    // Spec II movie name -> GT4 movie name.
+    // Spec II movie name -> (source index, movie key in that source).
     let aliases: BTreeMap<&str, &str> = ALIASES.iter().copied().collect();
-    let mut wanted: BTreeMap<String, String> = BTreeMap::new();
+    let mut wanted: BTreeMap<String, (usize, String)> = BTreeMap::new();
     for code in &courses {
         if present.contains_key(&format!("{code}.pss")) {
             continue;
         }
-        let source_name = if gt4_movies.contains_key(code) {
-            Some(code.clone())
-        } else if let Some(stripped) = code.strip_prefix("r_").filter(|s| gt4_movies.contains_key(*s)) {
-            Some(stripped.to_string())
-        } else {
-            aliases.get(code.as_str()).filter(|alias| gt4_movies.contains_key(**alias)).map(|alias| alias.to_string())
-        };
-        if let Some(source_name) = source_name {
-            wanted.insert(code.clone(), source_name);
+        let mut names = vec![code.clone()];
+        if let Some(stripped) = code.strip_prefix("r_") {
+            names.push(stripped.to_string());
+        }
+        if let Some(alias) = aliases.get(code.as_str()) {
+            names.push(alias.to_string());
+        }
+        'search: for (index, disc) in opened.iter().enumerate() {
+            for name in &names {
+                if disc.movies.contains_key(name) {
+                    wanted.insert(code.clone(), (index, name.clone()));
+                    break 'search;
+                }
+            }
         }
     }
     if wanted.is_empty() {
-        return Err("GT4: this image has none of the course movies Spec II asks for".into());
+        let why = if refused.is_empty() { String::new() } else { format!(" ({})", refused.join("; ")) };
+        let pal = opened.iter().map(|disc| disc.other_format).sum::<usize>();
+        let pal = if pal > 0 { format!("; {pal} movies are in another picture size (PAL) that Spec II cannot play") } else { String::new() };
+        return Err(format!("none of the discs given has a course movie Spec II can play{pal}{why}"));
     }
 
     // The movies, one after another from the Spec II image's end, each on a sector start.
-    let sources: BTreeSet<&String> = wanted.values().collect();
+    let used: BTreeSet<&(usize, String)> = wanted.values().collect();
     let mut extents = Vec::new();
-    let mut placed: BTreeMap<&String, (u32, u32, u32)> = BTreeMap::new();
+    let mut placed: BTreeMap<&(usize, String), (u32, u32, u32)> = BTreeMap::new();
     let mut cursor = disc_size;
-    for name in &sources {
-        let (page, modified, size) = file_fields(&gt4_movies[*name])?;
-        let source_offset = gt4_data + u64::from(page) * SECTOR;
-        if read_at(&mut source, source_offset, 4)? != MPEG_PACK {
-            return Err(format!("GT4: the movie {name} does not start as a movie"));
+    for movie in &used {
+        let (index, name) = movie;
+        let disc = &mut opened[*index];
+        let (page, modified, size) = file_fields(&disc.movies[name])?;
+        let source_offset = disc.data_start + u64::from(page) * SECTOR;
+        if read_at(&mut disc.file, source_offset, 4)? != MPEG_PACK {
+            return Err(format!("{}: the movie {name} does not start as a movie", disc.path.display()));
         }
         let data_page = u32::try_from((cursor - data_start) / SECTOR).map_err(|_| "the movies lie too far for the catalogue")?;
-        extents.push(Extent { offset: cursor, length: u64::from(size), source_offset });
-        placed.insert(*name, (data_page, modified, size));
+        extents.push(Extent { offset: cursor, length: u64::from(size), source: *index, source_offset });
+        placed.insert(*movie, (data_page, modified, size));
         cursor += u64::from(size).div_ceil(SECTOR) * SECTOR;
     }
     let new_items: Vec<(Vec<u8>, Vec<u8>)> = wanted
         .iter()
-        .map(|(code, source)| {
-            let (data_page, modified, size) = placed[&source];
+        .map(|(code, movie)| {
+            let (data_page, modified, size) = placed[&movie];
             ([main_key.as_slice(), format!("{code}.pss").as_bytes()].concat(), file_meta(data_page, modified, size))
         })
         .collect();
@@ -614,10 +687,9 @@ pub fn overlay_bytes(spec2: &Path, gt4: &Path) -> Result<(Vec<u8>, Summary), Str
         }
     }
 
-    // The overlay file.
+    // The overlay file: only the sources a movie is read from, numbered in that order.
+    let used_sources: Vec<usize> = extents.iter().map(|extent| extent.source).collect::<BTreeSet<_>>().into_iter().collect();
     let original = read_at(&mut image, catalogue.at, stored.len())?;
-    let check_range = read_at(&mut source, 16 * SECTOR, PAGE)?;
-    let gt4_path = gt4.to_str().ok_or("the GT4 image path is not valid text")?;
     let mut out = b"GT4DOVL2".to_vec();
     out.extend_from_slice(&disc_size.to_le_bytes());
     out.extend_from_slice(&1u32.to_le_bytes());
@@ -625,18 +697,24 @@ pub fn overlay_bytes(spec2: &Path, gt4: &Path) -> Result<(Vec<u8>, Summary), Str
     out.extend_from_slice(&(stored.len() as u32).to_le_bytes());
     out.extend_from_slice(&fnv1a64(&original).to_le_bytes());
     out.extend_from_slice(&stored);
-    out.extend_from_slice(&1u32.to_le_bytes());
-    out.extend_from_slice(&(gt4_path.len() as u16).to_le_bytes());
-    out.extend_from_slice(gt4_path.as_bytes());
-    out.extend_from_slice(&source_size.to_le_bytes());
-    out.extend_from_slice(&(16 * SECTOR).to_le_bytes());
-    out.extend_from_slice(&(PAGE as u32).to_le_bytes());
-    out.extend_from_slice(&fnv1a64(&check_range).to_le_bytes());
+    out.extend_from_slice(&(used_sources.len() as u32).to_le_bytes());
+    for index in &used_sources {
+        let disc = &mut opened[*index];
+        let path = disc.path.to_str().ok_or("a disc image path is not valid text")?.to_string();
+        let check_range = read_at(&mut disc.file, 16 * SECTOR, PAGE)?;
+        out.extend_from_slice(&(path.len() as u16).to_le_bytes());
+        out.extend_from_slice(path.as_bytes());
+        out.extend_from_slice(&disc.size.to_le_bytes());
+        out.extend_from_slice(&(16 * SECTOR).to_le_bytes());
+        out.extend_from_slice(&(PAGE as u32).to_le_bytes());
+        out.extend_from_slice(&fnv1a64(&check_range).to_le_bytes());
+    }
     out.extend_from_slice(&(extents.len() as u32).to_le_bytes());
     for extent in &extents {
+        let source = used_sources.iter().position(|index| *index == extent.source).unwrap_or_default() as u32;
         out.extend_from_slice(&extent.offset.to_le_bytes());
         out.extend_from_slice(&extent.length.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&source.to_le_bytes());
         out.extend_from_slice(&extent.source_offset.to_le_bytes());
     }
     let summary = Summary {
@@ -644,12 +722,21 @@ pub fn overlay_bytes(spec2: &Path, gt4: &Path) -> Result<(Vec<u8>, Summary), Str
         new_records: wanted.len(),
         movies: extents.len(),
         movie_bytes: extents.iter().map(|extent| extent.length).sum(),
+        from_each: opened.iter().enumerate().map(|(index, _)| wanted.values().filter(|(i, _)| *i == index).count()).collect(),
+        other_format: opened.iter().map(|disc| disc.other_format).sum(),
+        refused,
     };
     Ok((out, summary))
 }
 
+/// The course movies of a source disc (Gran Turismo 4 or Tourist Trophy): (those Spec II can play, those in another
+/// picture size, as on the PAL discs); an error when the disc is neither.
+pub fn course_movie_count(path: &Path) -> Result<(usize, usize), String> {
+    SourceDisc::open(path).map(|disc| (disc.movies.len(), disc.other_format))
+}
+
 /// What the overlay is made from: each image's path, size and modification time.
-fn key_of(spec2: &Path, gt4: &Path) -> String {
+fn key_of(spec2: &Path, sources: &[PathBuf]) -> String {
     let describe = |path: &Path| {
         let metadata = fs::metadata(path).ok();
         let size = metadata.as_ref().map_or(0, |m| m.len());
@@ -657,20 +744,21 @@ fn key_of(spec2: &Path, gt4: &Path) -> String {
             .and_then(|m| m.modified().ok())
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs());
-        format!("{}|{size}|{modified}", path.display())
+        format!("{}|{size}|{modified}
+", path.display())
     };
-    format!("{}\n{}\n", describe(spec2), describe(gt4))
+    std::iter::once(spec2).chain(sources.iter().map(PathBuf::as_path)).map(describe).collect()
 }
 
-/// The overlay in `folder`, written again when either image changed since it was made.
-pub fn ensure_overlay(spec2: &Path, gt4: &Path, folder: &Path) -> Result<PathBuf, String> {
+/// The overlay in `folder`, written again when any image changed since it was made.
+pub fn ensure_overlay(spec2: &Path, sources: &[PathBuf], folder: &Path) -> Result<PathBuf, String> {
     let out = folder.join(OVERLAY_FILE);
     let key_path = folder.join(KEY_FILE);
-    let key = key_of(spec2, gt4);
+    let key = key_of(spec2, sources);
     if out.is_file() && fs::read_to_string(&key_path).ok().as_deref() == Some(key.as_str()) {
         return Ok(out);
     }
-    let (bytes, _) = overlay_bytes(spec2, gt4)?;
+    let (bytes, _) = overlay_bytes(spec2, sources)?;
     fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     let staging = folder.join(format!("{OVERLAY_FILE}.new"));
     fs::write(&staging, &bytes).map_err(|error| error.to_string())?;

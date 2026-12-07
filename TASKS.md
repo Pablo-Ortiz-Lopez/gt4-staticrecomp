@@ -3481,3 +3481,12 @@ hidden Multi-LAN Race (two Adhoc script constants, through the disc overlays of 
 this builds on; the image is never written). Known issue: in Spec II, an Arcade
 race after leaving the LAN menu never loads (restart the game). Checks: `cargo test` (lan, spec2_lan, netcnf), CTest
 `native_disc_overlay`; in game, two instances on one PC pair and race at Fuji in both games.
+## Contributed from a fork: Spec II course movies (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. docs/fork/COURSE-MOVIES.md. Builds on the disc overlays entry. A launcher option (off by
+default) gives Spec II's Course Select the course movies of the player's Gran Turismo 4 and of the asset discs
+(Settings > Games: Gran Turismo 4 of any region or Tourist Trophy, linked for assets only, not playable): a disc overlay
+adds the movies after the end of the Spec II image, read from those images, and rewrites Spec II's `GT4.VOL` catalogue so `mpeg/main`
+lists them (`gt4l_disc::spec2_movies`). No image is written or copied. Checks: unit tests of the catalogue pages, index
+and rebuild, the asset disc list; an ignored test on real
+images. Confirmed in game with GT4 NTSC as source.
