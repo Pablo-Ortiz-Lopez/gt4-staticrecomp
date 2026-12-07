@@ -25,6 +25,9 @@ saves_delete
 saves_new
 saves_export
 saves_rename
+save_editor_info
+save_editor_apply
+save_editor_export_region
 replays_list
 replays_import
 replays_delete

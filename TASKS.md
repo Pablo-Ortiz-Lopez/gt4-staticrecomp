@@ -3430,3 +3430,13 @@ compatibility pin (executable, target, disc, renderer, settings); a disposable d
 an uninterrupted run at the same guest boundary; a coordinated capture boundary (EE, VU and GS workers fenced, GPU work finished,
 in-flight card and disc I/O settled); a CoreGS 2.0 logical state independent of Vulkan handles (the external GS process separate
 or excluded); then the launcher's save and resume flow. Effort is not measured. Starts only on the owner's word after 1.3.0.
+
+## Contributed from a fork: Save editor tab (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. docs/fork/SAVE-EDITOR.md. A **Save editor** tab that edits the active save of the selected game
+in place (money, days, profile, options, events, garage, current car, presents, used cars; a copy converted to another
+region) through `gt4save-cli`, a command-line front end in a fork of Nenkai's GT4SaveEditor/PDTools (MIT, .NET, run as a
+separate program, never linked). The edit runs on a copy and is swapped in only after `gt4saves::edit` checks it; the
+runtime card is harvested first and parked after, so the next Play starts from the edited save. Open: how the editor
+is packaged (about 140 MB self-contained). Checks: `cargo test -p gt4saves` (edit rules), `tests/edit_real.rs` (with a
+real library copy); in game, edited credits show after Play.

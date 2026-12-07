@@ -276,6 +276,18 @@ pub fn new_save(library: &Library, runtime_card: &Path) -> Result<Option<String>
     library.new_save().map_err(|error| error.to_string())
 }
 
+/// Fork: moves the card the last run left behind into `backups` (`<timestamp><suffix>`), so the next Play builds its card
+/// from the library instead of harvesting this one. Call it after a harvest; a missing card is fine.
+pub fn park_runtime_card(library: &Library, runtime_card: &Path, suffix: &str) -> Result<(), String> {
+    if !runtime_card.is_file() {
+        return Ok(());
+    }
+    let backups = library.paths().backups.clone();
+    fs::create_dir_all(&backups).map_err(|error| format!("{}: {error}", backups.display()))?;
+    let target = backups.join(format!("{}{suffix}", gt4saves::timestamp()));
+    fs::rename(runtime_card, &target).map_err(|error| format!("{}: {error}", runtime_card.display()))
+}
+
 /// The `.psu` bytes of a save, and the file name the save dialog suggests (`<name>.psu`).
 pub fn export(library: &Library, name: &str) -> Result<(Vec<u8>, String), String> {
     let bytes = library.export_psu(name).map_err(|error| error.to_string())?;
@@ -719,6 +731,27 @@ mod tests {
         assert!(!root.iter().any(|name| name == GT4.save_folder), "no game save on the next card: {root:?}");
         assert!(root.iter().any(|name| name == REPLAY), "the replay is still there: {root:?}");
         assert!(!library.active_dir().join(GT4.save_folder).exists(), "and Play did not bring the save back");
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_save_changed_in_the_library_after_parking_the_card_survives_the_next_play() {
+        // Fork: the save editor writes the active save while the last run's card still holds the old one.
+        let data = scratch("edit-card");
+        let (_, library) = open_scratch(&data);
+        let runtime_card = data.join("runtime").join("card.ps2");
+        fs::create_dir_all(runtime_card.parent().unwrap()).unwrap();
+        fs::write(&runtime_card, card_with(&[game_save(1), replay()])).unwrap();
+        harvest_card(&library, &runtime_card).unwrap();
+        let garage = library.active_dir().join(GT4.save_folder).join("garage");
+        let edited = vec![0x5A; 20_000];
+        fs::write(&garage, &edited).unwrap();
+        park_runtime_card(&library, &runtime_card, "-before-save-edit.ps2").unwrap();
+        assert!(!runtime_card.exists());
+        park_runtime_card(&library, &runtime_card, "-before-save-edit.ps2").unwrap(); // nothing left to park: fine
+
+        prepare_card(&library, &runtime_card, Language::fallback()).unwrap();
+        assert_eq!(fs::read(&garage).unwrap(), edited, "Play kept the edited save");
         let _ = fs::remove_dir_all(&data);
     }
 
