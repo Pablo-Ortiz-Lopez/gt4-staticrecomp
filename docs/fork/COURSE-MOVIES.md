@@ -76,8 +76,8 @@ usable source Play goes on without the movies and the log says why.
 
 ## The PAL opening
 
-**PAL opening and music in Spec II** (Settings > General, off by default; one option for this section and the next)
-makes Spec II open with the European Gran Turismo 4
+**PAL opening and music** (Settings > General, off by default; one option for this section, the next and Gran Turismo 4,
+below) makes Spec II open with the European Gran Turismo 4
 opening (another song) instead of its own `opening_us.pss`. It comes through the same overlay: the `opening_us.pss`
 record of `mpeg/main` points at the `opening` movie of the first source that has one Spec II can play, in practice a
 PAL GT4 disc's converted folder (`Wants::intro` in `spec2_movies.rs`). Without such a source Spec II plays its own.
@@ -92,7 +92,7 @@ PAL GT4 disc's converted folder (`Wants::intro` in `spec2_movies.rs`). Without s
 
 ## The PAL music
 
-The same option (**PAL opening and music in Spec II**) gives Spec II the songs only the European Gran Turismo 4
+The same option (**PAL opening and music**) gives Spec II the songs only the European Gran Turismo 4
 has, read from a PAL GT4 asset disc, through the same overlay (`Wants::music`; the music list in `mads.rs`):
 
 - Spec II's music is in `sound_gt/ads/us`: 65 race and photo tracks, listed in `ads.inf` (`MADS`: a table of id, file,
@@ -106,6 +106,20 @@ has, read from a PAL GT4 asset disc, through the same overlay (`Wants::music`; t
 - **High confidence:** the result is the same as a community-made Spec II image with the European music that the
   contributor plays (compared: the same track table, entry by entry; the same 32 PAL files in the same slots). Not yet
   heard in game through the overlay.
+
+## Gran Turismo 4 (v2.00)
+
+The same option gives Gran Turismo 4 (NTSC) the PAL opening and music too (`gt4_overlay_bytes` in `spec2_movies.rs`,
+`ensure_gt4_overlay`; Play passes it in `GT4_DISC_OVERLAY_PAL`). The sources are the asset discs only (the game's own
+image is the one changed):
+
+- GT4 NTSC's music is in `bgm/us` of the `GT4.VOL` on its first layer, with the same 65-track list as Spec II; its
+  slots get the PAL tracks the same way, and the music list is written next to the overlay.
+- Its opening is `mpeg/main/opening_us.pss` in the volume on its second layer, so that catalogue changes too: the
+  overlay has one record per catalogue (both rewritten in place, each changed record looked up through the index).
+- NTSC Gran Turismo 4 plays 640x448 too, so the opening is the converted one, as for Spec II.
+- **Medium confidence:** the overlay is made from the real images (32 tracks; an ignored test in
+  `tests/spec2_movies_real.rs`, `GT4_NTSC_ISO`); not yet seen or heard in game.
 
 Code: `launcher/crates/gt4l-disc/src/spec2_movies.rs` (catalogue format in its header comment). Checks: unit tests of
 the page reader and writer, the index lookup, the catalogue rebuild, the asset disc list, the movie layout (a

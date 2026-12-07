@@ -434,6 +434,24 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         extra.push(("SDL_GAMECONTROLLERCONFIG_FILE".into(), mappings.display().to_string()));
     }
     if game.id == games::GT4.id {
+        // Fork: the PAL opening and music for Gran Turismo 4 too (`pal_extras`, `gt4l_disc::spec2_movies::gt4_overlay_bytes`),
+        // read from the asset discs (a PAL disc and its converted movies) through a disc overlay.
+        if state.config.settings.is_on("pal_extras") {
+            let wants = gt4l_disc::spec2_movies::Wants { courses: false, intro: true, music: true };
+            let sources = overlay_sources(&state, false);
+            let overlay = if sources.is_empty() {
+                Err("no asset disc linked".to_string())
+            } else {
+                gt4l_disc::spec2_movies::ensure_gt4_overlay(&disc, &sources, &dirs.prepared(), wants)
+            };
+            match overlay {
+                Ok(overlay) => {
+                    state::log(&dirs, &format!("PAL opening and music: on ({})", overlay.display()));
+                    extra.push(("GT4_DISC_OVERLAY_PAL".into(), overlay.display().to_string()));
+                }
+                Err(error) => state::log_warn(&dirs, &format!("PAL opening and music: off for this session ({error})")),
+            }
+        }
         let ra_cfg = gt4l_core::retroachievements::RaConfig::load(&state.user_dirs.retroachievements_file());
         for (key, value) in ra_cfg.launch_environment(&dirs.retroachievements_cache(), language) {
             extra.push((key, value.to_string_lossy().into_owned()));
@@ -445,28 +463,15 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         // Fork: Spec II's course movies, read from the Gran Turismo 4 image set up in the launcher and from the asset discs
         // (Settings > Games; `gt4l_disc::spec2_movies`: each gives the courses the ones before it lack), laid over
         // the disc through their own overlay. Without a usable source Play goes on without them and the log says why.
-        // The PAL opening (from a converted PAL disc) and the PAL music (from a PAL disc), one option (`spec2_pal`),
-        // come through the same overlay.
+        // The PAL opening (from a converted PAL disc) and the PAL music (from a PAL disc), one option (`pal_extras`,
+        // for both games), come through the same overlay.
         let wants = gt4l_disc::spec2_movies::Wants {
             courses: state.config.settings.is_on("spec2_course_movies"),
-            intro: state.config.settings.is_on("spec2_pal"),
-            music: state.config.settings.is_on("spec2_pal"),
+            intro: state.config.settings.is_on("pal_extras"),
+            music: state.config.settings.is_on("pal_extras"),
         };
         if wants.courses || wants.intro || wants.music {
-            let mut sources = Vec::new();
-            let mut images = Vec::new();
-            if let Installed::Ready { image, .. } = state.installed_of(&games::GT4) {
-                images.push(image);
-            }
-            images.extend(gt4l_disc::asset_discs::load(&config_folder(&state)));
-            // Each image, then the movies of it converted for Spec II (a PAL disc's; `gt4l_disc::pal_movies`).
-            for image in images {
-                let converted = gt4l_disc::pal_movies::folder_for(&converted_movies_root(&state), &image);
-                sources.extend(gt4l_platform::disk::game_readable_path(&image));
-                if gt4l_disc::pal_movies::converted_count(&converted) > 0 {
-                    sources.push(converted);
-                }
-            }
+            let sources = overlay_sources(&state, true);
             let overlay = if sources.is_empty() {
                 Err("no Gran Turismo 4 set up and no asset disc linked".to_string())
             } else {
@@ -1082,6 +1087,28 @@ pub async fn replays_import(app: AppHandle, game: Option<String>, shared: State<
 }
 
 /// Fork: the folder of `settings.toml`, where the asset disc list is kept.
+/// The images a disc overlay reads from (`gt4l_disc::spec2_movies`), in order: the Gran Turismo 4 set up in the launcher
+/// when `with_gt4`, then the asset discs; each followed by its movies converted for Spec II, when there are any (a PAL
+/// disc's, `gt4l_disc::pal_movies`).
+fn overlay_sources(state: &state::AppState, with_gt4: bool) -> Vec<PathBuf> {
+    let mut images = Vec::new();
+    if with_gt4 {
+        if let Installed::Ready { image, .. } = state.installed_of(&games::GT4) {
+            images.push(image);
+        }
+    }
+    images.extend(gt4l_disc::asset_discs::load(&config_folder(state)));
+    let mut sources = Vec::new();
+    for image in images {
+        let converted = gt4l_disc::pal_movies::folder_for(&converted_movies_root(state), &image);
+        sources.extend(gt4l_platform::disk::game_readable_path(&image));
+        if gt4l_disc::pal_movies::converted_count(&converted) > 0 {
+            sources.push(converted);
+        }
+    }
+    sources
+}
+
 fn config_folder(state: &state::AppState) -> PathBuf {
     state.user_dirs.config_file().parent().map(Path::to_path_buf).unwrap_or_default()
 }
