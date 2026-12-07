@@ -1,7 +1,7 @@
 //! Fork: editing the active game save in place, through temporary files (no export/import by hand).
 //!
-//! The save editor itself (`gt4save-cli`, built from GT4SaveEditor/PDTools) works on a plain save folder. This module
-//! gives it a copy of the active save, checks what comes back and puts it in place with the library's own swap
+//! The save editor itself (the `gt4save` crate, [`LibEditor`]) works on a plain save folder. This module gives it a copy
+//! of the active save, checks what comes back and puts it in place with the library's own swap
 //! ([`crate::folder::export_item`]: staging folder, the old copy to `Active/.replaced`, rename):
 //!
 //! 1. the active save is read (`import_item`) and fingerprinted;
@@ -56,8 +56,8 @@ fn io<E: fmt::Display>(what: &Path) -> impl FnOnce(E) -> EditError + '_ {
     move |error| EditError::Io(format!("{}: {error}", what.display()))
 }
 
-/// What runs the editor: `info(folder)` and `apply(folder, changes, out)`. [`CliEditor`] runs `gt4save-cli`; tests use a
-/// stand-in.
+/// What runs the editor: `info(folder)` and `apply(folder, changes, out)`. [`LibEditor`] is the `gt4save` crate; tests
+/// use a stand-in.
 pub trait SaveEditor {
     fn info(&self, folder: &Path) -> Result<Value, String>;
     fn apply(&self, folder: &Path, changes: &Value, out: &Path) -> Result<Value, String>;
@@ -67,49 +67,47 @@ pub trait SaveEditor {
     }
 }
 
-/// `gt4save-cli.exe` (stdout is one JSON object; exit 0 is success).
-pub struct CliEditor {
-    pub exe: PathBuf,
+/// The `gt4save` crate. The names of cars, events and presents come from the game data in `data_dir`
+/// (`<save type>.json`); when a save's file is missing there, it is read once from the game's disc image `disc`.
+pub struct LibEditor {
+    pub data_dir: PathBuf,
+    pub disc: Option<PathBuf>,
 }
 
-impl CliEditor {
-    fn run(&self, args: &[&std::ffi::OsStr]) -> Result<Value, String> {
-        let mut command = std::process::Command::new(&self.exe);
-        command.args(args);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+impl LibEditor {
+    /// Makes sure `data_dir` holds the game data the save in `folder` needs.
+    fn game_data_for(&self, folder: &Path) -> Result<(), String> {
+        let Some(file) = gt4save::folder::game_data_file(folder, &self.data_dir) else {
+            return Err(format!("{}: not a GT4 save folder", folder.display()));
+        };
+        if file.is_file() {
+            return Ok(());
         }
-        let output = command.output().map_err(|e| format!("{}: {e}", self.exe.display()))?;
-        let text = String::from_utf8_lossy(&output.stdout);
-        let value: Value = serde_json::from_str(text.trim())
-            .map_err(|_| format!("unreadable answer (exit {:?}): {}", output.status.code(), text.trim()))?;
-        if let Some(error) = value.get("error").and_then(Value::as_str) {
-            return Err(error.to_string());
+        let Some(disc) = &self.disc else {
+            return Err("the game's disc image is needed once to read the game data".to_string());
+        };
+        gt4save::folder::extract_game_data(disc, &self.data_dir).map_err(|e| e.to_string())?;
+        if file.is_file() {
+            Ok(())
+        } else {
+            Err(format!("this save is of another game or region than {}", disc.display()))
         }
-        if !output.status.success() {
-            return Err(format!("exit {:?}", output.status.code()));
-        }
-        Ok(value)
     }
 }
 
-impl SaveEditor for CliEditor {
+impl SaveEditor for LibEditor {
     fn info(&self, folder: &Path) -> Result<Value, String> {
-        self.run(&["info".as_ref(), folder.as_os_str()])
+        self.game_data_for(folder)?;
+        gt4save::folder::info(folder, &self.data_dir).map_err(|e| e.to_string())
     }
 
     fn apply(&self, folder: &Path, changes: &Value, out: &Path) -> Result<Value, String> {
-        let changes_file = folder.with_extension("changes.json");
-        fs::write(&changes_file, changes.to_string()).map_err(|e| format!("{}: {e}", changes_file.display()))?;
-        let result = self.run(&["apply".as_ref(), folder.as_os_str(), changes_file.as_os_str(), out.as_os_str()]);
-        let _ = fs::remove_file(&changes_file);
-        result
+        self.game_data_for(folder)?;
+        gt4save::folder::apply(folder, changes, out, &self.data_dir).map_err(|e| e.to_string())
     }
 
     fn convert(&self, folder: &Path, target: &str, out: &Path) -> Result<Value, String> {
-        self.run(&["convert".as_ref(), folder.as_os_str(), target.as_ref(), out.as_os_str()])
+        gt4save::folder::convert(folder, target, out).map_err(|e| e.to_string())
     }
 }
 

@@ -4,7 +4,7 @@
  *   save_editor_info({game})                    -> {game, game_name, available, locked, save: <the editor's view> | null}
  *   save_editor_apply({game, changes})          -> the same view, read again after the edit
  *   save_editor_export_region({game, target})   -> {folder, type...} | null (cancelled): a converted copy in a picked folder
- * The editor's view (gt4save-cli info) has the summary values plus the sections profile, options, events, garage,
+ * The editor's view (`gt4save::folder::info`) has the summary values plus the sections profile, options, events, garage,
  * current_car, presents, used_car, catalog and enums. The Rust side runs the editor on a temporary copy, checks the
  * result and keeps the previous copy in Active/.replaced. Nothing is written while a game runs (`locked`).
  */
@@ -595,7 +595,7 @@
       GT4.ui.clear(sheetBox);
       var sheet = car.sheets[page.carSheet];
       var groups = {};
-      Object.keys(sheet).forEach(function (name) {
+      (car.sheet_fields || Object.keys(sheet)).forEach(function (name) {
         var group = SHEET_GROUPS.filter(function (g) { return g.test(name); })[0].id;
         (groups[group] = groups[group] || []).push(name);
       });

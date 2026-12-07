@@ -449,7 +449,7 @@
   }
   var analog = analogDefaults();
   var editorSave = root.GT4_MOCK_EDITOR_SAVE;
-  // What gt4save-cli apply does, roughly, so the page can be tried without the editor.
+  // What the editor's apply does, roughly, so the page can be tried without the editor.
   function editorApply(changes) {
     var s = editorSave;
     if (changes.money !== undefined) s.money = changes.money;
