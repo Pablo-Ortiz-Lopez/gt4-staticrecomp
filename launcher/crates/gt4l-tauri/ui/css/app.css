@@ -1204,3 +1204,9 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 .asset-row .k .val { display: block; }
 .asset-row .ctl { gap: 8px; display: flex; }
 .asset-row .ctl .btn { white-space: nowrap; }
+/* Fork: Settings > LAN (js/pages/lan-page.js). */
+.lan-row { min-height: 34px; }
+.lan-row .ctl { gap: 8px; display: flex; align-items: center; }
+.lan-row .val { font-family: var(--mono, monospace); }
+.lan-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lan-add .lan-input { width: 260px; height: 30px; }

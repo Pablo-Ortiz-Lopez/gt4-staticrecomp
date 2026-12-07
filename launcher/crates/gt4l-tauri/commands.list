@@ -30,6 +30,9 @@ save_editor_apply
 save_editor_export_region
 replays_list
 replays_import
+lan_status
+lan_peer_add
+lan_peer_remove
 replays_delete
 asset_discs_list
 asset_discs_add
