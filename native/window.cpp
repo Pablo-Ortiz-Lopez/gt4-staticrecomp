@@ -19,6 +19,7 @@
 #include "cursor_autohide.hpp"
 #include "achievements.hpp"
 #include "input_recording.hpp"
+#include "disc_overlay.hpp"
 #ifdef GT4_GS_STREAM_CLIENT
 #include "gs_stream/gs_stream_client.hpp"
 #endif
@@ -767,6 +768,8 @@ bool install_input_replay_without_window() {
 }
 
 bool open_window(bool fullscreen) {
+  // Fork: the disc overlays (GT4_DISC_OVERLAY*) are laid before the runtime boots and opens the image.
+  gt4::disc_overlay::install();
   if (!open_input_files()) return false;
   // The launcher passes GT4_FULLSCREEN (its Display setting, on by default). An invalid value stops the start.
   bool start_fullscreen = fullscreen;

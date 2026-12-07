@@ -3430,3 +3430,11 @@ compatibility pin (executable, target, disc, renderer, settings); a disposable d
 an uninterrupted run at the same guest boundary; a coordinated capture boundary (EE, VU and GS workers fenced, GPU work finished,
 in-flight card and disc I/O settled); a CoreGS 2.0 logical state independent of Vulkan handles (the external GS process separate
 or excluded); then the launcher's save and resume flow. Effort is not measured. Starts only on the owner's word after 1.3.0.
+
+## Contributed from a fork: disc overlays (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. docs/fork/DISC-OVERLAY.md. Byte ranges laid over the player's disc as the game reads it, and
+data of another of the player's discs added after its end, without writing or copying any image (`native/disc_overlay.*`,
+laid in `open_window` before the runtime boots). One overlay per feature (`GT4_DISC_OVERLAY*`); each record and source is
+checked against the player's disc, and anything that does not match leaves the disc as it is. Used by the Spec II LAN
+menus and the Spec II course movies. Checks: CTest `native_disc_overlay`.

@@ -962,7 +962,7 @@ endif()
 # unchanged with `main` renamed, and game_main.cpp calls it: with an ELF argument exactly as before, without one (a double click)
 # after the standalone rules of standalone.cpp built the command line and environment the launcher would have passed.
 set_source_files_properties("${PORT}/main.cpp" PROPERTIES COMPILE_DEFINITIONS "main=gt4_donor_main")
-add_executable(gt4vulkan "${PORT}/main.cpp" game_main.cpp standalone.cpp window.cpp ${GT4VULKAN_RESOURCES})
+add_executable(gt4vulkan "${PORT}/main.cpp" game_main.cpp standalone.cpp window.cpp disc_overlay.cpp ${GT4VULKAN_RESOURCES})
 # TASK-159: the host side of the call that scripts/camera360_units.py adds to the translated chase camera. An EE library built
 # from those units needs it; one built from the plain units leaves it unused.
 target_sources(gt4vulkan PRIVATE camera_360_hook.cpp fov_adjust_hook.cpp)
@@ -1073,6 +1073,11 @@ add_executable(camera_360_fixture camera_360_fixture.cpp)
 target_link_libraries(camera_360_fixture PRIVATE ${GT4_HOOK_FIXTURE_LIB})
 target_compile_options(camera_360_fixture PRIVATE /W4)
 add_test(NAME native_camera_360 COMMAND $<TARGET_FILE:camera_360_fixture>)
+# Fork: the disc overlay format (native/disc_overlay.hpp): files of the player's disc changed, or data of another of
+# their discs added, as the runtime reads the image.
+add_executable(disc_overlay_fixture disc_overlay_fixture.cpp)
+target_compile_options(disc_overlay_fixture PRIVATE /W4)
+add_test(NAME native_disc_overlay COMMAND $<TARGET_FILE:disc_overlay_fixture>)
 # TASK-160: the field of view adjustment rules (native/fov_adjust.hpp): switch, steps and clamp, factor, v2.00 addresses.
 add_executable(fov_adjust_fixture fov_adjust_fixture.cpp)
 target_link_libraries(fov_adjust_fixture PRIVATE ${GT4_HOOK_FIXTURE_LIB})
