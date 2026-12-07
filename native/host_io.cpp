@@ -74,8 +74,8 @@ XINPUT_VIBRATION map_rumble(std::uint16_t rumble) {
   return {static_cast<WORD>(motors.low_frequency), static_cast<WORD>(motors.high_frequency)};
 }
 
-ControllerInput::ControllerInput(ControlMap map, gt4::pad::Backend backend)
-    : map_(std::move(map)), backend_(backend) {
+ControllerInput::ControllerInput(ControlMap map, gt4::pad::Backend backend, int player)
+    : map_(std::move(map)), backend_(backend), player_(player) {
   if (backend_ == gt4::pad::Backend::sdl) {
     // Gamepads only: SDL creates no window and takes no part in the game's message loop.
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
@@ -84,7 +84,7 @@ ControllerInput::ControllerInput(ControlMap map, gt4::pad::Backend backend)
     sdl_initialized_ = true;
     // TASK-148: the controller chosen on the launcher's Controls page. SDL itself reads SDL_GAMECONTROLLERCONFIG_FILE (the
     // player's own mappings) at SDL_Init.
-    has_pad_choice_ = gt4::pad::parse_pad_choice(std::getenv("GT4_PAD"), pad_choice_);
+    has_pad_choice_ = player_ == 1 && gt4::pad::parse_pad_choice(std::getenv("GT4_PAD"), pad_choice_);
     if (has_pad_choice_)
       std::fprintf(stderr, "[input] controller chosen in the launcher: %s%s%s\n", pad_choice_.guid.c_str(),
                    pad_choice_.serial.empty() ? "" : " serial ", pad_choice_.serial.c_str());
@@ -115,12 +115,41 @@ void ControllerInput::set_excluded_devices(std::vector<std::uint32_t> ids) {
   if (ids == excluded_devices_)
     return;
   excluded_devices_ = std::move(ids);
+  if (backend_ == gt4::pad::Backend::xinput) {
+    if (slot_ != XUSER_MAX_COUNT && is_excluded(slot_ + 1)) {
+      std::fprintf(stderr, "[input] XInput slot %lu belongs to the other player; looking for another controller\n", slot_);
+      stop();
+      slot_ = XUSER_MAX_COUNT;
+    }
+    next_scan_ = 0;
+    return;
+  }
   if (sdl_pad_ && is_excluded(SDL_GetGamepadID(sdl_pad_))) {
-    std::fprintf(stderr, "[input] SDL gamepad is owned by the wheel; looking for another controller\n");
+    std::fprintf(stderr, "[input] SDL gamepad is owned by the wheel or the other player; looking for another controller\n");
     stop();
     close_sdl_pad();
   }
   sdl_next_scan_ = 0;
+}
+
+std::uint32_t ControllerInput::open_device() const {
+  if (backend_ == gt4::pad::Backend::sdl)
+    return sdl_pad_ ? static_cast<std::uint32_t>(SDL_GetGamepadID(sdl_pad_)) : 0;
+  return slot_ == XUSER_MAX_COUNT ? 0 : slot_ + 1;
+}
+
+void ControllerInput::release() {
+  if (!open_device())
+    return;
+  stop();
+  if (backend_ == gt4::pad::Backend::sdl) {
+    close_sdl_pad();
+    sdl_next_scan_ = 0;
+  } else {
+    slot_ = XUSER_MAX_COUNT;
+    next_scan_ = 0;
+  }
+  std::fprintf(stderr, "[input] player %d's controller handed back\n", player_);
 }
 
 PadState ControllerInput::poll(bool focused, std::uint16_t keyboard_buttons) {
@@ -142,11 +171,13 @@ PadState ControllerInput::poll_xinput(bool focused) {
   if (slot_ == XUSER_MAX_COUNT && GetTickCount64() >= next_scan_) {
     next_scan_ = GetTickCount64() + 2000;
     for (DWORD slot = 0; slot < XUSER_MAX_COUNT; ++slot) {
+      if (is_excluded(slot + 1))
+        continue;
       const DWORD result = XInputGetState(slot, &state);
       if (result == ERROR_SUCCESS) {
         slot_ = slot;
-        std::fprintf(stderr, "[input] XInput controller slot %lu connected\n",
-                     slot);
+        std::fprintf(stderr, "[input] XInput controller slot %lu connected (player %d)\n",
+                     slot, player_);
         break;
       }
       if (result != ERROR_DEVICE_NOT_CONNECTED)
@@ -262,7 +293,8 @@ PadState ControllerInput::poll_sdl(bool focused) {
           std::fprintf(stderr, "[input] the chosen controller is not connected: SDL gamepad \"%s\" is controller 1 of %d\n",
                        name ? name : "unnamed", count);
         else
-          std::fprintf(stderr, "[input] SDL gamepad \"%s\" is controller 1 of %d\n", name ? name : "unnamed", count);
+          std::fprintf(stderr, "[input] SDL gamepad \"%s\" is player %d's controller (%d connected)\n",
+                       name ? name : "unnamed", player_, count);
       }
     }
     SDL_free(ids);

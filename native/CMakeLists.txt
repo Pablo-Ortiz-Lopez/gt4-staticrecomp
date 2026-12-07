@@ -212,6 +212,7 @@ endforeach()
 # rename) and flushes a pending save on exit. The manifest pins the derived file's SHA-256.
 set(GT4_MEMCARD_RUNTIME_SOURCE "" CACHE PATH "Verified memory card capsule: derived sio2.cpp and runtime.json")
 set(GT4_MEMCARD_FLUSH_ENABLED OFF)
+set(GT4_SECOND_PAD_ENABLED OFF)
 if(GT4_MEMCARD_RUNTIME_SOURCE)
     get_filename_component(memcard_capsule "${GT4_MEMCARD_RUNTIME_SOURCE}" ABSOLUTE)
     if(NOT EXISTS "${memcard_capsule}/sio2.cpp" OR NOT EXISTS "${memcard_capsule}/runtime.json")
@@ -229,6 +230,13 @@ if(GT4_MEMCARD_RUNTIME_SOURCE)
     set_source_files_properties("${memcard_capsule}/sio2.cpp" PROPERTIES INCLUDE_DIRECTORIES "${DONOR}/runtime/src/iop")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${memcard_capsule}/sio2.cpp")
     set(GT4_MEMCARD_FLUSH_ENABLED ON)
+    # Fork (split screen): a capsule made with --second-pad also plugs in the second controller port.
+    string(JSON memcard_second_pad ERROR_VARIABLE memcard_no_second_pad GET "${memcard_manifest}" second_pad)
+    if(memcard_no_second_pad)
+        set(GT4_SECOND_PAD_ENABLED OFF)
+    else()
+        set(GT4_SECOND_PAD_ENABLED ON)
+    endif()
 endif()
 # TASK-027 IN-490: faster IPU video decoder, exactly the donor's results. A capsule (scripts/prepare_ipu_fast.py) replaces the
 # donor ipu/ipu.cpp with the derived source; the manifest pins the derived file's SHA-256.
@@ -982,6 +990,9 @@ target_include_directories(gt4vulkan PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 if(GT4_MEMCARD_FLUSH_ENABLED)
     # window.cpp calls the capsule's flush_cards_now() on exit (TASK-025 Part A / TASK-058).
     target_compile_definitions(gt4vulkan PRIVATE GT4_MEMCARD_FLUSH_OVERLAY)
+    if(GT4_SECOND_PAD_ENABLED)
+        target_compile_definitions(gt4vulkan PRIVATE GT4_SECOND_PAD)
+    endif()
 endif()
 target_link_libraries(gt4vulkan PRIVATE
     "${GAME_LIBRARY}"

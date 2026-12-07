@@ -37,8 +37,10 @@ XINPUT_VIBRATION map_rumble(std::uint16_t rumble);
 // player 1, and hot-plug is polled. GT4_INPUT=xinput: the previous XInput path.
 class ControllerInput {
 public:
+  // `player` 2 (fork, split screen) reads a second controller: it ignores the controller chosen in the launcher, which is
+  // player 1's, and its caller excludes player 1's device (set_excluded_devices).
   explicit ControllerInput(gt4::controls::ControlMap map = gt4::controls::default_controls(),
-                           gt4::pad::Backend backend = gt4::pad::Backend::sdl);
+                           gt4::pad::Backend backend = gt4::pad::Backend::sdl, int player = 1);
   ~ControllerInput();
   ControllerInput(const ControllerInput &) = delete;
   ControllerInput &operator=(const ControllerInput &) = delete;
@@ -46,7 +48,12 @@ public:
   void rumble(std::uint16_t value);
   // SDL instance IDs the wheel subsystem (wheel.hpp) owns: the gamepad path never opens them, so a wheel that SDL also
   // lists as a gamepad is not read twice.
+  // With the XInput backend the ids are slot + 1.
   void set_excluded_devices(std::vector<std::uint32_t> ids);
+  // The open controller: its SDL instance ID, or XInput slot + 1; 0 when none is open.
+  std::uint32_t open_device() const;
+  // Closes the open controller (player 2 hands it back when player 1 has none).
+  void release();
   void stop();
   gt4::pad::Backend backend() const { return backend_; }
 
@@ -73,6 +80,7 @@ private:
   ULONGLONG rumble_sent_at_ = 0;
   bool sdl_initialized_ = false;
   std::uint16_t motors_ = 0;
+  int player_ = 1;
 };
 
 // The output the game asks for: the Windows default device, or none (GT4_AUDIO=none, and the fixture).

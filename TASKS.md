@@ -3454,3 +3454,11 @@ runtime card, gt4-gs session) without opening the window, waits for the game to 
 For streaming hosts (Sunshine/Moonlight see the session end when the launcher exits) and desktop shortcuts. Without a
 game name it plays the game selected in the launcher; an error is shown in a message box and logged. Checks: the
 argument parsing test in `main.rs`; by hand, a Sunshine app with `--play spec2` streams and ends with the game.
+## Contributed from a fork: two-player split screen (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. docs/fork/SPLIT-SCREEN.md. GT4's own two-player mode (Arcade "2P Battle") with a second
+controller in PS2 port 2: `set_connected()` in the memory card capsule (`prepare_memcard_flush.py --second-pad`; without
+the flag the capsule is the slice200 one), and the game window reads a second controller that is neither player 1's
+nor the wheel's (`GT4_SECOND_PAD=0` leaves port 2 empty). Player 1 always comes first; the keyboard stays player 1's.
+Checks: `test_memcard_flush.py` (the overlay adds only `set_connected()` and reverses exactly); in game (2026-12-06), two
+virtual pads each drive their own car in a 2-player race at 60 FPS.
