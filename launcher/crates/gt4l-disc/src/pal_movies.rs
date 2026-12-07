@@ -45,8 +45,20 @@ pub struct Converted {
     pub failed: Vec<String>,
 }
 
+/// A command for ffmpeg that opens no console window: the launcher has none, so Windows would open one per run.
+fn ffmpeg_command(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 fn encode(ffmpeg: &Path, video: &[u8]) -> Result<Vec<u8>, String> {
-    let mut child = Command::new(ffmpeg)
+    let mut child = ffmpeg_command(ffmpeg)
         .args(encode_arguments())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -153,7 +165,7 @@ fn extract_ffmpeg(archive: &Path, tools: &Path) -> Result<PathBuf, String> {
 
 /// Whether `path` runs as ffmpeg (`-version` answers "ffmpeg version ...").
 pub fn is_ffmpeg(path: &Path) -> bool {
-    Command::new(path)
+    ffmpeg_command(path)
         .arg("-version")
         .stdin(Stdio::null())
         .stderr(Stdio::null())

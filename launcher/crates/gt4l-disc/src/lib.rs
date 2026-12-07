@@ -8,6 +8,7 @@ pub mod elf;
 pub mod identify;
 pub mod iso;
 pub mod mads;
+pub mod media_pack;
 pub mod pal_movies;
 pub mod pins;
 pub mod pss;

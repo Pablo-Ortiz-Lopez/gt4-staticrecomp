@@ -484,12 +484,26 @@ fn root_file_sector(file: &mut File, pvd: &[u8], name: &str) -> Result<Option<u6
 /// The music of a Gran Turismo 4 image: the `bgm/uk` files of its `GT4.VOL` (the volume of the first layer; the movies
 /// are in another one on the second).
 fn music_of(file: &mut File, pvd: &[u8]) -> Result<BTreeMap<String, MovieRef>, String> {
+    music_in(file, pvd, "uk")
+}
+
+/// The music list (`bgm/us/ads.inf`) of a Gran Turismo 4 NTSC image, the one GT4 and Spec II play from; None when the
+/// image has none.
+pub(crate) fn us_music_list(path: &Path) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let pvd = read_at(&mut file, 16 * SECTOR, PAGE).ok()?;
+    let list = *music_in(&mut file, &pvd, "us").ok()?.get("ads.inf")?;
+    read_at(&mut file, list.offset, list.size as usize).ok()
+}
+
+/// The files of `bgm/<region>` in an image's first-layer `GT4.VOL`.
+fn music_in(file: &mut File, pvd: &[u8], region: &str) -> Result<BTreeMap<String, MovieRef>, String> {
     let mut sounds = BTreeMap::new();
     let Some(volume) = root_file_sector(file, pvd, "GT4.VOL")? else { return Ok(sounds) };
     let catalogue = find_catalogue(file, volume * SECTOR, 256 << 20)?;
     let data_start = catalogue.data_start();
     let recs = records(&catalogue.pages)?;
-    let Some(music) = folder_id(&folders(&recs)?, "uk", "bgm").map(u32::to_be_bytes) else { return Ok(sounds) };
+    let Some(music) = folder_id(&folders(&recs)?, region, "bgm").map(u32::to_be_bytes) else { return Ok(sounds) };
     for (key, meta, _) in recs {
         if key.len() > 4 && key[..4] == music && meta.first() == Some(&1) {
             let (page, modified, size) = file_fields(&meta)?;
@@ -553,17 +567,21 @@ impl SourceDisc {
         Ok(SourceDisc { path: path.to_path_buf(), files: vec![SourceFile { path: path.to_path_buf(), file, size }], movies, other, sounds })
     }
 
-    /// A folder of converted movies: every `<course>.pss` in it, each its own file.
+    /// A folder of movies and music: every `<course>.pss` in it or in its `movies` folder (converted by `pal_movies`, or
+    /// from a media pack), and the files of its `music` folder (a media pack's PAL music, `ads.inf` among them), each its
+    /// own file. A media pack's `media.json` gives the music's modification times.
     fn open_folder(path: &Path) -> Result<SourceDisc, String> {
-        let mut names: Vec<PathBuf> = fs::read_dir(path)
-            .map_err(|error| error.to_string())?
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|file| file.extension().and_then(|e| e.to_str()) == Some("pss"))
-            .collect();
-        names.sort();
+        let listed = |folder: &Path| -> Vec<PathBuf> {
+            let mut files: Vec<PathBuf> = fs::read_dir(folder)
+                .map(|entries| entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).filter(|file| file.is_file()).collect())
+                .unwrap_or_default();
+            files.sort();
+            files
+        };
         let mut disc =
             SourceDisc { path: path.to_path_buf(), files: Vec::new(), movies: BTreeMap::new(), other: BTreeMap::new(), sounds: BTreeMap::new() };
-        for name in names {
+        let movies = [listed(path), listed(&path.join("movies"))].concat();
+        for name in movies.into_iter().filter(|file| file.extension().and_then(|e| e.to_str()) == Some("pss")) {
             let course = name.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
             let mut file = File::open(&name).map_err(|error| error.to_string())?;
             let size = file.metadata().map_err(|error| error.to_string())?.len();
@@ -577,8 +595,18 @@ impl SourceDisc {
                 disc.other.insert(course, movie);
             }
         }
+        let modified = crate::media_pack::music_times(path);
+        for name in listed(&path.join("music")) {
+            let Some(file_name) = name.file_name().and_then(|n| n.to_str()).map(str::to_string) else { continue };
+            let file = File::open(&name).map_err(|error| error.to_string())?;
+            let size = file.metadata().map_err(|error| error.to_string())?.len();
+            let Ok(size32) = u32::try_from(size) else { continue };
+            let sound = MovieRef { file: disc.files.len(), offset: 0, size: size32, modified: modified.get(&file_name).copied().unwrap_or(0) };
+            disc.files.push(SourceFile { path: name, file, size });
+            disc.sounds.insert(file_name, sound);
+        }
         if disc.files.is_empty() {
-            return Err("no converted movies in this folder".into());
+            return Err("no movies or music in this folder".into());
         }
         Ok(disc)
     }

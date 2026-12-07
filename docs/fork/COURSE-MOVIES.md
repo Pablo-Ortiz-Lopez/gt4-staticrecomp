@@ -107,6 +107,27 @@ has, read from a PAL GT4 asset disc, through the same overlay (`Wants::music`; t
   contributor plays (compared: the same track table, entry by entry; the same 32 PAL files in the same slots). Not yet
   heard in game through the overlay.
 
+## Media packs
+
+A media pack is what the asset discs give, in one zip, so another player needs only their own game disc (no PAL disc,
+no Tourist Trophy, no ffmpeg). Settings > Games: **Export media pack** writes it, **Import media pack** unpacks one into
+`<data>\media\<name>`, and the overlays of both games read every imported pack after the asset discs, like any other
+source.
+
+- `media.json`: `kind` `gt4recomp-media`, `format` 1, the courses with a movie, the music files with the modification
+  time their disc record carries, and the names of the sources.
+- `movies/<course>.pss`: movies Spec II can play, the PAL opening as `opening.pss`. A course the exporter's Gran
+  Turismo 4 image has a movie for is left out, since the other player has that disc too.
+- `music/<file>`: the PAL music list (`bgm/uk/ads.inf`) and the tracks the game's own list (`bgm/us`) lacks, byte for
+  byte.
+
+**Confirmed** (2026-12-07, `tests/media_pack_real.rs`): a pack from the PAL disc, Tourist Trophy and their converted
+movies (3 movies, 33 music files, 1.15 GB) gives Spec II v1.10 and GT4 v2.00 the same overlay summary and the same music
+list as the discs themselves (Spec II: 102 course movies, the PAL opening, 32 PAL tracks).
+
+Code: `launcher/crates/gt4l-disc/src/media_pack.rs`. The pack holds content of the player's own discs; it is made on
+their PC and never shipped.
+
 ## Gran Turismo 4 (v2.00)
 
 The same option gives Gran Turismo 4 (NTSC) the PAL opening and music too (`gt4_overlay_bytes` in `spec2_movies.rs`,

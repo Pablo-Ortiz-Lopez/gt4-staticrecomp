@@ -40,6 +40,9 @@ asset_discs_remove
 asset_discs_convert
 asset_discs_choose_ffmpeg
 asset_discs_download_ffmpeg
+media_pack_export
+media_pack_import
+media_pack_remove
 get_controls
 pad_status
 capture_binding
