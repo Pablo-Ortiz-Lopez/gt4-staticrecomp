@@ -61,6 +61,8 @@ const ALIASES: &[(&str, &str)] = &[
 /// What an overlay adds: the courses that get a movie and the GT4 movies read for them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Summary {
+    /// Whether the opening is the PAL one (`Wants::intro` and a source has it).
+    pub intro: bool,
     pub courses: usize,
     pub new_records: usize,
     pub movies: usize,
@@ -72,6 +74,19 @@ pub struct Summary {
     /// Course movies of the sources left out because Spec II cannot play their picture size (PAL discs).
     pub other_format: usize,
 }
+
+/// What the overlay gives Spec II: the course movies, and the PAL opening (the `opening` movie of a source, in practice
+/// a PAL Gran Turismo 4 disc's converted by `pal_movies`, sound included) in place of the disc's `opening_us.pss`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wants {
+    pub courses: bool,
+    pub intro: bool,
+}
+
+/// The movie a source gives for the opening.
+pub const INTRO_MOVIE: &str = "opening";
+/// Spec II's own opening, in mpeg/main.
+const SPEC2_INTRO: &str = "opening_us.pss";
 
 fn read_at(file: &mut File, offset: u64, length: usize) -> Result<Vec<u8>, String> {
     let mut bytes = vec![0u8; length];
@@ -494,7 +509,7 @@ impl SourceDisc {
 /// The overlay (version 2) that gives Spec II's Course Select the course movies of the source discs (Gran Turismo 4
 /// NTSC or PAL, Tourist Trophy; each one gives the courses the ones before it have no movie for), and what it adds.
 /// Every image is only read; a source that is not one of those discs is left out and named in the summary.
-pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summary), String> {
+pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf], wants: Wants) -> Result<(Vec<u8>, Summary), String> {
     let mut image = File::open(spec2).map_err(|error| format!("{}: {error}", spec2.display()))?;
     let disc_size = image.metadata().map_err(|error| error.to_string())?.len();
     if disc_size % SECTOR != 0 {
@@ -552,7 +567,7 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
     // Spec II movie name -> (source index, movie key in that source).
     let aliases: BTreeMap<&str, &str> = ALIASES.iter().copied().collect();
     let mut wanted: BTreeMap<String, (usize, String)> = BTreeMap::new();
-    for code in &courses {
+    for code in courses.iter().filter(|_| wants.courses) {
         if present.contains_key(&format!("{code}.pss")) {
             continue;
         }
@@ -572,15 +587,25 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
             }
         }
     }
-    if wanted.is_empty() {
+    // The opening: the first source that has one Spec II can play.
+    let intro: Option<(usize, String)> = if wants.intro {
+        opened.iter().position(|disc| disc.movies.contains_key(INTRO_MOVIE)).map(|index| (index, INTRO_MOVIE.to_string()))
+    } else {
+        None
+    };
+    if intro.is_some() && !present.contains_key(SPEC2_INTRO) {
+        return Err(format!("Spec II: mpeg/main has no {SPEC2_INTRO}"));
+    }
+    if wanted.is_empty() && intro.is_none() {
         let why = if refused.is_empty() { String::new() } else { format!(" ({})", refused.join("; ")) };
         let pal = opened.iter().map(|disc| disc.other.len()).sum::<usize>();
         let pal = if pal > 0 { format!("; {pal} movies are in another picture size (PAL) that Spec II cannot play") } else { String::new() };
-        return Err(format!("none of the discs given has a course movie Spec II can play{pal}{why}"));
+        let what = if wants.courses { "a course movie" } else { "an opening" };
+        return Err(format!("none of the discs given has {what} Spec II can play{pal}{why}"));
     }
 
     // The movies, one after another from the Spec II image's end, each on a sector start.
-    let used: BTreeSet<&(usize, String)> = wanted.values().collect();
+    let used: BTreeSet<&(usize, String)> = wanted.values().chain(intro.iter()).collect();
     let mut extents = Vec::new();
     let mut placed: BTreeMap<&(usize, String), (u32, u32, u32)> = BTreeMap::new();
     let mut cursor = disc_size;
@@ -614,6 +639,12 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
     };
     let old = read_page(&pages[leaf])?;
     let mut items = old.leaf.clone();
+    if let Some(movie) = &intro {
+        let (data_page, modified, size) = placed[&movie];
+        let key = [main_key.as_slice(), SPEC2_INTRO.as_bytes()].concat();
+        let record = items.iter_mut().find(|(k, _)| *k == key).ok_or("Spec II: the opening is not in the mpeg/main leaf")?;
+        record.1 = file_meta(data_page, modified, size);
+    }
     items.extend(new_items.iter().cloned());
     items.sort();
     if items.windows(2).any(|pair| pair[0].0 == pair[1].0) {
@@ -766,6 +797,7 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
         out.extend_from_slice(&extent.source_offset.to_le_bytes());
     }
     let summary = Summary {
+        intro: intro.is_some(),
         courses: courses.len(),
         new_records: wanted.len(),
         movies: extents.len(),
@@ -784,7 +816,7 @@ pub fn course_movie_count(path: &Path) -> Result<(usize, usize), String> {
 }
 
 /// What the overlay is made from: each image's path, size and modification time.
-fn key_of(spec2: &Path, sources: &[PathBuf]) -> String {
+fn key_of(spec2: &Path, sources: &[PathBuf], wants: Wants) -> String {
     let describe = |path: &Path| {
         let metadata = fs::metadata(path).ok();
         let size = metadata.as_ref().map_or(0, |m| m.len());
@@ -792,21 +824,21 @@ fn key_of(spec2: &Path, sources: &[PathBuf]) -> String {
             .and_then(|m| m.modified().ok())
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs());
-        format!("{}|{size}|{modified}
-", path.display())
+        format!("{}|{size}|{modified}\n", path.display())
     };
-    std::iter::once(spec2).chain(sources.iter().map(PathBuf::as_path)).map(describe).collect()
+    let images: String = std::iter::once(spec2).chain(sources.iter().map(PathBuf::as_path)).map(describe).collect();
+    format!("courses={} intro={}\n{images}", wants.courses, wants.intro)
 }
 
 /// The overlay in `folder`, written again when any image changed since it was made.
-pub fn ensure_overlay(spec2: &Path, sources: &[PathBuf], folder: &Path) -> Result<PathBuf, String> {
+pub fn ensure_overlay(spec2: &Path, sources: &[PathBuf], folder: &Path, wants: Wants) -> Result<PathBuf, String> {
     let out = folder.join(OVERLAY_FILE);
     let key_path = folder.join(KEY_FILE);
-    let key = key_of(spec2, sources);
+    let key = key_of(spec2, sources, wants);
     if out.is_file() && fs::read_to_string(&key_path).ok().as_deref() == Some(key.as_str()) {
         return Ok(out);
     }
-    let (bytes, _) = overlay_bytes(spec2, sources)?;
+    let (bytes, _) = overlay_bytes(spec2, sources, wants)?;
     fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     let staging = folder.join(format!("{OVERLAY_FILE}.new"));
     fs::write(&staging, &bytes).map_err(|error| error.to_string())?;

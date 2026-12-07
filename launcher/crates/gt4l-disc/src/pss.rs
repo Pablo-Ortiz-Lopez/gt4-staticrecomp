@@ -1,5 +1,6 @@
-//! Fork: the movie files of the GT4 discs (`.pss`, an MPEG-2 program stream), for the course movies a PAL disc carries
-//! in another picture size (`pal_movies`). Only video movies: the course movies have no audio.
+//! Fork: the movie files of the GT4 discs (`.pss`, an MPEG-2 program stream), for the movies a PAL disc carries in
+//! another picture size (`pal_movies`): the course movies (video only) and the opening (video and Sony's ADPCM sound in
+//! private stream 1, substreams `ff a1 00 01` and `ff a1 00 02`, copied byte for byte).
 //!
 //! The disc's layout, kept by [`mux_video`]: 16 KiB packs, each a 14-byte pack header and four PES packets of 4 KiB (the
 //! last one 14 bytes shorter; the first pack also carries the system header), every PES header with a 10-byte header data
@@ -11,6 +12,10 @@ const HEADER_DATA: usize = 10;
 const PES_OVERHEAD: usize = 6 + 3 + HEADER_DATA;
 /// 29.97 frames per second in 90 kHz ticks.
 const FRAME_90K: u64 = 3003;
+/// The two sound substreams of a movie (private stream 1), in the order they go out.
+pub const AUDIO_SUBSTREAMS: [[u8; 4]; 2] = [[0xFF, 0xA1, 0x00, 0x01], [0xFF, 0xA1, 0x00, 0x02]];
+/// Bytes of one sound substream per second: 48 kHz stereo SPU ADPCM, 16 bytes per 28 samples.
+const AUDIO_BYTES_PER_SECOND: f64 = 48000.0 * 2.0 * 16.0 / 28.0;
 
 /// What a movie's video is made of: its elementary stream, its first pack header, its system header and the PTS of its
 /// first picture.
@@ -70,6 +75,36 @@ pub fn video_of(pss: &[u8]) -> Result<VideoMovie, String> {
         movie.first_pts = 0;
     }
     Ok(movie)
+}
+
+/// The sound of a movie file: the data of each substream of [`AUDIO_SUBSTREAMS`] that it carries, in that order
+/// (empty when the movie has none).
+pub fn audio_of(pss: &[u8]) -> Vec<([u8; 4], Vec<u8>)> {
+    let mut found: Vec<([u8; 4], Vec<u8>)> = AUDIO_SUBSTREAMS.iter().map(|id| (*id, Vec::new())).collect();
+    let mut at = 0;
+    while at + 6 <= pss.len() && pss[at..at + 3] == [0, 0, 1] {
+        let id = pss[at + 3];
+        if id == 0xBA {
+            at += 14 + usize::from(pss.get(at + 13).copied().unwrap_or(0) & 7);
+            continue;
+        }
+        if id == 0xB9 {
+            break;
+        }
+        let length = 6 + usize::from(u16::from_be_bytes([pss[at + 4], pss[at + 5]]));
+        let Some(packet) = pss.get(at..at + length) else { break };
+        if id == 0xBD && packet.len() > 9 {
+            let payload = &packet[(9 + usize::from(packet[8])).min(packet.len())..];
+            if payload.len() >= 4 {
+                if let Some((_, data)) = found.iter_mut().find(|(sub, _)| payload[..4] == *sub) {
+                    data.extend_from_slice(&payload[4..]);
+                }
+            }
+        }
+        at += length;
+    }
+    found.retain(|(_, data)| !data.is_empty());
+    found
 }
 
 /// The start codes of an elementary stream: (offset, code byte).
@@ -140,7 +175,7 @@ fn pts_bytes(value: u64) -> [u8; 5] {
     ]
 }
 
-fn video_packet(payload: &[u8], pts: Option<u64>) -> Vec<u8> {
+fn packet(id: u8, payload: &[u8], pts: Option<u64>) -> Vec<u8> {
     let mut body = vec![0x83, if pts.is_some() { 0x80 } else { 0x00 }, HEADER_DATA as u8];
     match pts {
         Some(pts) => {
@@ -150,7 +185,7 @@ fn video_packet(payload: &[u8], pts: Option<u64>) -> Vec<u8> {
         None => body.extend_from_slice(&[0xFF; HEADER_DATA]),
     }
     body.extend_from_slice(payload);
-    let mut packet = vec![0, 0, 1, 0xE0];
+    let mut packet = vec![0, 0, 1, id];
     packet.extend_from_slice(&(body.len() as u16).to_be_bytes());
     packet.extend_from_slice(&body);
     packet
@@ -172,13 +207,24 @@ fn pack_header(template: &[u8], scr: u64) -> Vec<u8> {
 /// A video movie file laid out like the disc's (see the module comment), from an MPEG-2 elementary stream at 29.97
 /// frames per second; `like` gives the pack header, the system header and the first PTS.
 pub fn mux_video(stream: &[u8], like: &VideoMovie) -> Vec<u8> {
+    mux(stream, &[], like)
+}
+
+/// A movie file laid out like the disc's, with sound: `audio` as [`audio_of`] gives it. As on the disc, the movie starts
+/// with video, and a pair of sound packets (one of each substream) goes out once the pictures packed in full cover the
+/// time where the pair starts; each sound packet carries the time of its first byte.
+pub fn mux(stream: &[u8], audio: &[([u8; 4], Vec<u8>)], like: &VideoMovie) -> Vec<u8> {
     let pictures = pictures(stream, like.first_pts);
-    let mut out = Vec::with_capacity(stream.len() + stream.len() / 50 + PACK);
+    let mut out = Vec::with_capacity(stream.len() + audio.iter().map(|(_, data)| data.len()).sum::<usize>() * 21 / 20 + PACK);
     let (mut at, mut picture, mut pack_number) = (0usize, 0usize, 0usize);
-    while at < stream.len() {
+    let mut audio_at = vec![0usize; audio.len()];
+    let mut pending: Vec<usize> = Vec::new();
+    // The time the pictures packed in full cover (one picture each, in stream order); negative before the second one.
+    let video_time = |picture: usize| -> f64 { picture as f64 * FRAME_90K as f64 / 90000.0 - FRAME_90K as f64 / 90000.0 - if picture < 2 { 1.0 } else { 0.0 } };
+    let audio_left = |audio_at: &[usize]| audio.iter().zip(audio_at).any(|((_, data), at)| *at < data.len());
+    while at < stream.len() || audio_left(&audio_at) || !pending.is_empty() {
         let first = pack_number == 0;
-        // The clock of a pack: the time of the pictures packed in full so far.
-        let scr = (picture.saturating_sub(1) as u64) * FRAME_90K;
+        let scr = (video_time(picture).max(0.0) * 90000.0) as u64;
         let mut pack = pack_header(&like.pack_header, scr);
         if first {
             pack.extend_from_slice(&like.system_header);
@@ -188,21 +234,37 @@ pub fn mux_video(stream: &[u8], like: &VideoMovie) -> Vec<u8> {
             if first && slot == 3 {
                 room -= like.system_header.len();
             }
-            if at >= stream.len() {
-                break;
-            }
-            let chunk = &stream[at..(at + room - PES_OVERHEAD).min(stream.len())];
-            let mut pts = None;
-            while picture < pictures.len() && pictures[picture].0 < at + chunk.len() {
-                if pts.is_none() && pictures[picture].0 >= at {
-                    pts = Some(pictures[picture].1);
+            let payload_room = room - PES_OVERHEAD;
+            if pending.is_empty() && audio_left(&audio_at) {
+                let audio_time = audio_at[0] as f64 / AUDIO_BYTES_PER_SECOND;
+                if at >= stream.len() || audio_time < video_time(picture) {
+                    pending = (0..audio.len()).collect();
                 }
-                picture += 1;
             }
-            at += chunk.len();
-            let packet = video_packet(chunk, pts);
-            let left = room - packet.len();
-            pack.extend_from_slice(&packet);
+            let next = if !pending.is_empty() {
+                let which = pending.remove(0);
+                let (id, data) = &audio[which];
+                let start = audio_at[which].min(data.len());
+                let chunk = &data[start..(start + payload_room - 4).min(data.len())];
+                let pts = like.first_pts + (start as f64 / AUDIO_BYTES_PER_SECOND * 90000.0) as u64;
+                audio_at[which] = start + chunk.len();
+                packet(0xBD, &[id.as_slice(), chunk].concat(), Some(pts))
+            } else if at < stream.len() {
+                let chunk = &stream[at..(at + payload_room).min(stream.len())];
+                let mut pts = None;
+                while picture < pictures.len() && pictures[picture].0 < at + chunk.len() {
+                    if pts.is_none() && pictures[picture].0 >= at {
+                        pts = Some(pictures[picture].1);
+                    }
+                    picture += 1;
+                }
+                at += chunk.len();
+                packet(0xE0, chunk, pts)
+            } else {
+                break;
+            };
+            let left = room - next.len();
+            pack.extend_from_slice(&next);
             // A short last packet: a padding stream fills the slot (only at the end of the movie).
             if left >= 6 {
                 pack.extend_from_slice(&[0, 0, 1, 0xBE]);
@@ -248,6 +310,21 @@ mod tests {
         let mut system_header = vec![0, 0, 1, 0xBB, 0, 9];
         system_header.extend_from_slice(&[0x80, 0x00, 0x01, 0x04, 0xE1, 0xFF, 0xE0, 0xE0, 0xE8]);
         VideoMovie { stream: Vec::new(), pack_header: vec![0, 0, 1, 0xBA, 0x44, 0, 4, 0, 4, 1, 0x01, 0x89, 0xC3, 0xF8], system_header, first_pts: 4255 }
+    }
+
+    #[test]
+    fn sound_goes_out_in_pairs_and_reads_back_byte_for_byte() {
+        let stream = tidy_video(&sample_stream());
+        let left: Vec<u8> = (0..30_000u32).map(|i| (i % 251) as u8).collect();
+        let right: Vec<u8> = (0..30_000u32).map(|i| (i % 241) as u8).collect();
+        let audio = vec![(AUDIO_SUBSTREAMS[0], left.clone()), (AUDIO_SUBSTREAMS[1], right.clone())];
+        let movie = mux(&stream, &audio, &like());
+        assert_eq!(video_of(&movie).unwrap().stream, stream, "the pictures come back");
+        assert_eq!(audio_of(&movie), audio, "both substreams come back byte for byte, in order");
+        // The movie starts with video: the first packet after the headers is a video packet.
+        let first = 14 + like().system_header.len();
+        assert_eq!(movie[first..first + 4], [0, 0, 1, 0xE0]);
+        assert!(audio_of(&mux_video(&stream, &like())).is_empty(), "a video movie has no sound");
     }
 
     #[test]

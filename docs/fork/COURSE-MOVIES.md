@@ -74,6 +74,21 @@ Confirmed in game (Spec II 1.10, GT4 NTSC as source): World Circuits plays the m
 The overlay is made again when any image changes (`course-movies.key` next to it in the prepared folder). Without a
 usable source Play goes on without the movies and the log says why.
 
+## The PAL opening
+
+**PAL opening in Spec II** (Settings > General, off by default) makes Spec II open with the European Gran Turismo 4
+opening (another song) instead of its own `opening_us.pss`. It comes through the same overlay: the `opening_us.pss`
+record of `mpeg/main` points at the `opening` movie of the first source that has one Spec II can play, in practice a
+PAL GT4 disc's converted folder (`Wants::intro` in `spec2_movies.rs`). Without such a source Spec II plays its own.
+
+- The conversion keeps a movie's sound: the opening's two ADPCM substreams of private stream 1 (`ff a1 00 01` and
+  `ff a1 00 02`) are copied byte for byte (`pss::audio_of`) and interleaved as on the disc: the movie starts with video,
+  and a pair goes out once the pictures packed in full cover the time where it starts (`pss::mux`). The PAL disc's
+  third substream (`ff 90 00 00`) is left out, as Spec II's own opening has none.
+- **Confirmed** in game (Spec II 1.10, the launcher's own conversion, frames dumped): the PAL opening plays to its
+  credits. Its sound is the PAL disc's, byte for byte, in the layout heard in game before (the whole opening with its
+  song, 3 min 20 s, from a file made by hand the same way and of the same size).
+
 Code: `launcher/crates/gt4l-disc/src/spec2_movies.rs` (catalogue format in its header comment). Checks: unit tests of
 the page reader and writer, the index lookup, the catalogue rebuild, the asset disc list, the movie layout (a
 converted movie reads back to the same picture stream in 16 KiB packs) and the ffmpeg settings; `tests/spec2_movies_real.rs`
