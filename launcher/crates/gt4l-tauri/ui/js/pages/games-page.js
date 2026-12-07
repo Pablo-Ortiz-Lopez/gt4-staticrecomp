@@ -353,6 +353,11 @@
     content.appendChild(h("section", { class: "settings-section" }, [
       h("h2", { class: "section-head", text: GT4.t("games.assets_title") }),
       h("p", { class: "note", text: GT4.t("games.assets_note") }),
+      // What the launcher takes from them, as a list (owner, 2026-12-07).
+      h("ul", { class: "note-list" }, ["games.assets_gives_movies", "games.assets_gives_opening", "games.assets_gives_music"].map(function (key) {
+        return h("li", { text: GT4.t(key) });
+      })),
+      h("p", { class: "note", text: GT4.t("games.assets_note_discs") }),
       assets
     ]));
     GT4.backend.call("asset_discs_list", {}).then(paintAssets, function (err) {

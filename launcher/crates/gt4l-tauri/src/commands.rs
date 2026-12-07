@@ -1222,13 +1222,32 @@ pub fn asset_discs_remove(path: String, shared: State<'_, Shared>) -> Result<Val
 #[tauri::command]
 pub async fn asset_discs_convert(path: String, app: AppHandle, shared: State<'_, Shared>) -> Result<Value, String> {
     let (config, converted) = asset_folders(&shared);
-    let dirs = lock(&shared).game_dirs(&games::SPEC2);
+    // Only the movies Spec II will take from this disc (`movies_needed`): those the sources ahead of it (the Gran Turismo
+    // 4 set up, the asset discs listed before it) do not give. Without Spec II set up, all of them.
+    let (dirs, spec2, before) = {
+        let state = lock(&shared);
+        let spec2 = match state.installed_of(&games::SPEC2) {
+            Installed::Ready { image, .. } => gt4l_platform::disk::game_readable_path(&image),
+            _ => None,
+        };
+        let own = gt4l_platform::disk::game_readable_path(Path::new(&path));
+        let sources = overlay_sources(&state, true);
+        let before: Vec<PathBuf> = sources.iter().take_while(|source| Some(*source) != own.as_ref()).cloned().collect();
+        (state.game_dirs(&games::SPEC2), spec2, before)
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let language = state::current_language();
         let ffmpeg = gt4l_disc::pal_movies::find_ffmpeg(&config, &ffmpeg_tools(&converted)).ok_or_else(|| messages::text("games.ffmpeg_missing", language))?;
         let image = PathBuf::from(&path);
         let folder = gt4l_disc::pal_movies::folder_for(&converted, &image);
-        let result = gt4l_disc::pal_movies::convert(&image, &ffmpeg, &folder, |done, total| {
+        let only = spec2.and_then(|spec2| match gt4l_disc::spec2_movies::movies_needed(&spec2, &before, &image) {
+            Ok(names) => Some(names),
+            Err(error) => {
+                state::log_warn(&dirs, &format!("course movies: converting all of {} ({error})", image.display()));
+                None
+            }
+        });
+        let result = gt4l_disc::pal_movies::convert(&image, &ffmpeg, &folder, only.as_ref(), |done, total| {
             let _ = app.emit("asset-convert-progress", json!({ "path": path, "done": done, "total": total }));
         })?;
         state::log(&dirs, &format!("course movies: converted {} of {} ({})", result.converted, image.display(), folder.display()));

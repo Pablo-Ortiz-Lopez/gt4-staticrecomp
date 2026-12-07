@@ -58,6 +58,74 @@ const ALIASES: &[(&str, &str)] = &[
     ("testcourse_1000m", "testcourse"),
 ];
 
+/// The movie names a Spec II course may take, in order: its own code, then without the `r_` (reverse) or `tt_` (a course
+/// from Tourist Trophy: `tt_valencia` is the Tourist Trophy disc's `valencia`) prefix, then its alias (`ALIASES`).
+fn movie_names(code: &str) -> Vec<String> {
+    let mut names = vec![code.to_string()];
+    for prefix in ["r_", "tt_"] {
+        if let Some(stripped) = code.strip_prefix(prefix) {
+            names.push(stripped.to_string());
+        }
+    }
+    if let Some((_, alias)) = ALIASES.iter().find(|(course, _)| *course == code) {
+        names.push(alias.to_string());
+    }
+    names
+}
+
+/// The courses of a Spec II image (`crs`) and the movies its `mpeg/main` already has (`<name>.pss`).
+fn spec2_courses(spec2: &Path) -> Result<(BTreeSet<String>, BTreeSet<String>), String> {
+    let mut image = File::open(spec2).map_err(|error| format!("{}: {error}", spec2.display()))?;
+    let catalogue = find_catalogue(&mut image, SPEC2_VOL_LBA * SECTOR, 256 << 20).map_err(|error| format!("Spec II: {error}"))?;
+    let recs = records(&catalogue.pages)?;
+    let dirs = folders(&recs)?;
+    let find_dir = |name: &str, parent_name: Option<&str>| -> Result<[u8; 4], String> {
+        let hits: Vec<u32> = dirs
+            .iter()
+            .filter(|(_, (parent, n))| n == name && parent_name.map_or(true, |p| dirs.get(parent).map(|(_, pn)| pn.as_str()) == Some(p)))
+            .map(|(id, _)| *id)
+            .collect();
+        match hits.as_slice() {
+            [id] => Ok(id.to_be_bytes()),
+            _ => Err(format!("Spec II: the folder {name} is not where it should be")),
+        }
+    };
+    let (main_key, crs_key) = (find_dir("main", Some("mpeg"))?, find_dir("crs", None)?);
+    let (mut courses, mut present) = (BTreeSet::new(), BTreeSet::new());
+    for (key, _, _) in &recs {
+        if key.len() < 4 {
+            continue;
+        }
+        let name = String::from_utf8_lossy(&key[4..]).into_owned();
+        if key[..4] == main_key {
+            present.insert(name);
+        } else if key[..4] == crs_key && !name.contains('.') {
+            courses.insert(name);
+        }
+    }
+    Ok((courses, present))
+}
+
+/// The course movies of `disc` that Spec II would take from it: the movies of courses Spec II has none for and that no
+/// source in `before` (the sources ahead of it, in the overlay's order) gives. Used to convert only those of a PAL disc
+/// (`pal_movies::convert`): a Tourist Trophy disc after a PAL Gran Turismo 4 gives only `valencia`.
+pub fn movies_needed(spec2: &Path, before: &[PathBuf], disc: &Path) -> Result<BTreeSet<String>, String> {
+    let (courses, present) = spec2_courses(spec2)?;
+    let earlier: Vec<SourceDisc> = before.iter().filter_map(|path| SourceDisc::open(path).ok()).collect();
+    let this = SourceDisc::open(disc)?;
+    let mut needed = BTreeSet::new();
+    for code in courses.iter().filter(|code| !present.contains(&format!("{code}.pss"))) {
+        let names = movie_names(code);
+        if earlier.iter().any(|source| names.iter().any(|name| source.movies.contains_key(name))) {
+            continue;
+        }
+        if let Some(name) = names.iter().find(|name| this.movies.contains_key(*name) || this.other.contains_key(*name)) {
+            needed.insert(name.clone());
+        }
+    }
+    Ok(needed)
+}
+
 /// What an overlay adds: the courses that get a movie and the GT4 movies read for them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Summary {
@@ -673,19 +741,12 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf], wants: Wants, folder: &P
     }
 
     // Spec II movie name -> (source index, movie key in that source).
-    let aliases: BTreeMap<&str, &str> = ALIASES.iter().copied().collect();
     let mut wanted: BTreeMap<String, (usize, String)> = BTreeMap::new();
     for code in courses.iter().filter(|_| wants.courses) {
         if present.contains_key(&format!("{code}.pss")) {
             continue;
         }
-        let mut names = vec![code.clone()];
-        if let Some(stripped) = code.strip_prefix("r_") {
-            names.push(stripped.to_string());
-        }
-        if let Some(alias) = aliases.get(code.as_str()) {
-            names.push(alias.to_string());
-        }
+        let names = movie_names(code);
         'search: for (index, disc) in opened.iter().enumerate() {
             for name in &names {
                 if disc.movies.contains_key(name) {
@@ -1253,6 +1314,14 @@ fn ensure_with(image: &Path, sources: &[PathBuf], folder: &Path, wants: Wants, m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_course_takes_its_own_movie_then_without_its_prefix_then_its_alias() {
+        assert_eq!(movie_names("laguna"), ["laguna"]);
+        assert_eq!(movie_names("r_capri"), ["r_capri", "capri"]);
+        assert_eq!(movie_names("tt_valencia"), ["tt_valencia", "valencia"], "Tourist Trophy's Valencia");
+        assert_eq!(movie_names("sarthe24"), ["sarthe24", "sarthe"]);
+    }
 
     #[test]
     fn a_leaf_and_an_index_page_read_back_as_written() {
