@@ -1,0 +1,13 @@
+[package]
+name = "gt4save"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Fork: the Gran Turismo 4 and GT4 Online save editor (game data, garage and their ciphers, rewritten from the game)"
+
+[dependencies]
+miniz_oxide = "0.8.9"
+serde.workspace = true
+serde_json.workspace = true

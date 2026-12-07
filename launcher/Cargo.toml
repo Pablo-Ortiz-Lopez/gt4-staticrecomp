@@ -4,6 +4,7 @@ members = [
     "crates/gt4l-core",
     "crates/gt4l-disc",
     "crates/gt4saves",
+    "crates/gt4save",
     "crates/gt4controls",
     "crates/gt4l-platform",
     "crates/gt4l-tauri",
@@ -20,6 +21,7 @@ rust-version = "1.92"
 gt4l-core = { path = "crates/gt4l-core" }
 gt4l-disc = { path = "crates/gt4l-disc" }
 gt4saves = { path = "crates/gt4saves" }
+gt4save = { path = "crates/gt4save" }
 gt4controls = { path = "crates/gt4controls" }
 gt4l-platform = { path = "crates/gt4l-platform" }
 serde = { version = "1", features = ["derive"] }

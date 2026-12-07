@@ -8,5 +8,6 @@ rust-version.workspace = true
 description = "GT4Recomp save and replay manager: card images, the save library and its move to Documents"
 
 [dependencies]
+gt4save.workspace = true
 sha2.workspace = true
 serde_json.workspace = true

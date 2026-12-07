@@ -1,6 +1,6 @@
-//! Fork: the save edit against the real editor and a copy of a real library. Skipped unless both are given:
-//! `GT4SAVE_CLI` = gt4save-cli.exe, `GT4SAVE_LIBRARY` = a COPY of a game's library root (holds `Saves/Active/...`).
-use gt4saves::edit::{active_info, edit_active, export_active_converted, CliEditor};
+//! Fork: the save edit against a copy of a real library. Skipped unless both are given: `GT4SAVE_ISO` = the Spec II disc
+//! image (read only, for the game data), `GT4SAVE_LIBRARY` = a COPY of a game's library root (holds `Saves/Active/...`).
+use gt4saves::edit::{active_info, edit_active, export_active_converted, LibEditor};
 use gt4saves::{Library, SaveNames};
 use std::path::{Path, PathBuf};
 
@@ -26,13 +26,13 @@ fn own_copy(given: &Path, name: &str) -> PathBuf {
 
 #[test]
 fn money_edit_on_a_real_spec2_save() {
-    let (Some(cli), Some(root)) = (std::env::var_os("GT4SAVE_CLI"), std::env::var_os("GT4SAVE_LIBRARY")) else {
-        eprintln!("skipped: GT4SAVE_CLI / GT4SAVE_LIBRARY not set");
+    let (Some(iso), Some(root)) = (std::env::var_os("GT4SAVE_ISO"), std::env::var_os("GT4SAVE_LIBRARY")) else {
+        eprintln!("skipped: GT4SAVE_ISO / GT4SAVE_LIBRARY not set");
         return;
     };
     let root = own_copy(&PathBuf::from(root), "money");
     let library = Library::open(&root, SaveNames::new("BASCUS-97436GAMEDATA", "BASCUS-97436")).unwrap();
-    let editor = CliEditor { exe: PathBuf::from(cli) };
+    let editor = LibEditor { data_dir: root.join("game-data"), disc: Some(PathBuf::from(iso)) };
     let work = root.join("work");
     let before = active_info(&library, &editor, &work).unwrap();
     let target = before["money"].as_u64().unwrap() + 12_345;
@@ -57,13 +57,13 @@ fn money_edit_on_a_real_spec2_save() {
 /// Every section the launcher edits, on the same kind of copy: each change reads back, and nothing else moves.
 #[test]
 fn every_section_on_a_real_spec2_save() {
-    let (Some(cli), Some(root)) = (std::env::var_os("GT4SAVE_CLI"), std::env::var_os("GT4SAVE_LIBRARY")) else {
-        eprintln!("skipped: GT4SAVE_CLI / GT4SAVE_LIBRARY not set");
+    let (Some(iso), Some(root)) = (std::env::var_os("GT4SAVE_ISO"), std::env::var_os("GT4SAVE_LIBRARY")) else {
+        eprintln!("skipped: GT4SAVE_ISO / GT4SAVE_LIBRARY not set");
         return;
     };
     let root = own_copy(&PathBuf::from(root), "sections");
     let library = Library::open(&root, SaveNames::new("BASCUS-97436GAMEDATA", "BASCUS-97436")).unwrap();
-    let editor = CliEditor { exe: PathBuf::from(cli) };
+    let editor = LibEditor { data_dir: root.join("game-data"), disc: Some(PathBuf::from(iso)) };
     let work = root.join("work");
     let before = active_info(&library, &editor, &work).unwrap();
     let first_event = before["events"][0]["events"][0]["index"].clone();
