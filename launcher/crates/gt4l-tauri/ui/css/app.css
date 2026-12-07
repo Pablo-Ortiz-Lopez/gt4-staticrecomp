@@ -1188,7 +1188,14 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 .ed-body.is-locked { opacity: 0.6; }
 .is-busy .ed-body { pointer-events: none; opacity: 0.6; }
 .note.is-warning { color: #ff8a8a; }
-.ed-savebar { position: sticky; bottom: 0; z-index: 2; padding: 12px 0 4px; margin-top: 12px; background: linear-gradient(transparent, var(--carbon) 30%); }
+/* The save bar stays at the foot of the view while the list scrolls under it: a solid bar with its own top edge, so a
+   row is never seen half under it (owner, 2026-12-07). */
+.ed-savebar {
+  position: sticky; bottom: -24px; z-index: 2; margin-top: 12px; padding: 12px 0 18px; /* -24px: down over .content's padding */
+  background: var(--carbon); border-top: 1px solid var(--hair); box-shadow: 0 -10px 16px -8px rgba(0, 0, 0, 0.55);
+}
+.ed-savebar .ed-actions { margin-top: 0; }
+.ed-savebar .ra-login-error:empty { display: none; }
 .ed-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .ed-toolbar { display: flex; align-items: center; gap: 12px; margin: 10px 0 14px; }
 .ed-toolbar .ra-input { flex: 1; max-width: 420px; }
@@ -1196,9 +1203,23 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 .ed-category > .row .k { flex-wrap: wrap; }
 .ed-disclosure { color: var(--white); background: none; border: 0; padding: 0; font: inherit; text-align: left; cursor: pointer; }
 .ed-disclosure:focus-visible { box-shadow: 0 0 0 2px var(--focus-glow); border-radius: 2px; }
-.row.ed-event { padding-left: 18px; min-height: 34px; }
-.row.ed-event .k { font-size: 12.5px; color: var(--silver); }
-.row .ctl.ed-event-ctl { width: auto; flex-wrap: wrap; row-gap: 4px; }
+/* An open category's events: a table with named columns (event, kind, best, current, license or mission, points). */
+.ed-event {
+  display: grid; grid-template-columns: minmax(150px, 1fr) repeat(4, minmax(104px, 140px)) 64px; gap: 8px;
+  align-items: center; padding: 6px 0 6px 18px; border-bottom: 1px solid var(--hair);
+}
+.ed-event.is-simple { grid-template-columns: minmax(150px, 1fr) 200px 84px; }
+.ed-event.is-simple.no-points { grid-template-columns: minmax(150px, 1fr) 200px; }
+.ed-raw-toggle { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: 12.5px; color: var(--silver); cursor: pointer; }
+.ed-event-head {
+  padding-top: 10px; padding-bottom: 6px; font: 500 10.5px var(--label); letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--dim);
+}
+.ed-event-name { display: flex; flex-direction: column; min-width: 0; }
+.ed-event-course { color: var(--white); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-event-code { color: var(--dim); font-size: 11.5px; font-family: var(--mono, monospace); }
+.ed-event .ed-select { width: 100%; max-width: none; }
+.ed-event .ra-input.ed-small { width: 100%; height: 30px; font-size: 12.5px; text-align: right; }
 .ed-select {
   height: 30px; padding: 0 8px; border: 1px solid var(--hair); border-radius: 3px; font-size: 12.5px;
   color: var(--white); background: var(--graphite); max-width: 220px;
