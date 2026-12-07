@@ -3430,3 +3430,11 @@ compatibility pin (executable, target, disc, renderer, settings); a disposable d
 an uninterrupted run at the same guest boundary; a coordinated capture boundary (EE, VU and GS workers fenced, GPU work finished,
 in-flight card and disc I/O settled); a CoreGS 2.0 logical state independent of Vulkan handles (the external GS process separate
 or excluded); then the launcher's save and resume flow. Effort is not measured. Starts only on the owner's word after 1.3.0.
+
+## Contributed from a fork: right stick 360 camera switch (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. A "Right stick: 360 camera" toggle on the launcher's Controls page, next to the right stick
+deadzone, for TASK-159's camera: `camera_360`, sent as `GT4_CAMERA_360` and written to `game.ini` for direct starts. Off
+gives the right stick back to the game (throttle and brake on the stick, as on the PS2). On by default, as the game is
+without the variable. Checks: `launch_contract` (the variable is always stated, the `game.ini` key matches Play), the
+settings table test (the toggle sits with the right stick), `native_standalone` (eight keys in the sample `game.ini`).

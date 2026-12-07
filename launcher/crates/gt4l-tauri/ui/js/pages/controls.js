@@ -314,7 +314,7 @@
         refresh: function (id) { return load(id); }
       };
       [["triggers", ["trigger_full_range"]], ["l2", ["l2_deadzone", "l2_curve"]], ["r2", ["r2_deadzone", "r2_curve"]],
-        ["lstick", ["lstick_deadzone"]], ["rstick", ["rstick_deadzone"]]].forEach(function (pair) {
+        ["lstick", ["lstick_deadzone"]], ["rstick", ["rstick_deadzone", "camera_360"]]].forEach(function (pair) {
         var box = analogRows[pair[0]];
         GT4.ui.clear(box);
         pair[1].forEach(function (rowId) {
@@ -323,6 +323,7 @@
             return;
           }
           var label = rowId === "trigger_full_range" ? GT4.t("setting.trigger_full_range.label")
+            : rowId === "camera_360" ? GT4.t("setting.camera_360.label")
             : rowId.indexOf("curve") > 0 ? GT4.t("controls.curve") : GT4.t("controls.deadzone");
           var node = GT4.settingsRows.rowNode(context, Object.assign({}, row, {
             label: label,
