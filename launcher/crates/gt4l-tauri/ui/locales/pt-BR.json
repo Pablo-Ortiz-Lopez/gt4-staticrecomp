@@ -270,6 +270,8 @@
   "setting.spec2_course_movies.help": "Ligado, a seleção de circuito do Spec II mostra o vídeo de cada circuito, lido da sua imagem do Gran Turismo 4 configurada no launcher e dos discos de recursos (Configurações > Jogos). Nenhuma imagem de disco é alterada ou copiada. Desligado, a prévia do circuito fica parada, como no disco do Spec II.",
   "setting.spec2_pal_intro.label": "Abertura PAL no Spec II",
   "setting.spec2_pal_intro.help": "Ligado, o Spec II abre com a abertura europeia do Gran Turismo 4 (outra música) em vez da sua. Ela é lida de um disco de recursos do Gran Turismo 4 PAL depois de converter seus vídeos (Configurações > Jogos). Nenhuma imagem de disco é alterada ou copiada. Desligado, ou sem esse disco, o Spec II mostra a sua própria abertura.",
+  "setting.spec2_pal_music.label": "Músicas PAL no Spec II",
+  "setting.spec2_pal_music.help": "Ligado, o Spec II toca as músicas que só o Gran Turismo 4 europeu tem (32 faixas) no lugar das suas músicas de corrida e de foto. Elas são lidas de um disco de recursos do Gran Turismo 4 PAL (Configurações > Jogos). O Spec II mantém a sua lista de faixas, então algumas músicas se repetem. Nenhuma imagem de disco é alterada ou copiada. Desligado, ou sem esse disco, o Spec II toca as suas próprias músicas.",
   "games.assets_title": "Discos de recursos",
   "games.assets_note": "Não jogáveis. O launcher só lê recursos desses discos, onde estão, sem copiá-los nem alterá-los: hoje, os vídeos dos circuitos do Spec II (Configurações > Geral). Gran Turismo 4 de qualquer região ou Tourist Trophy. O Spec II só mostra vídeos NTSC: os de um disco PAL são usados depois de convertidos (Converter para o Spec II).",
   "games.assets_tag": "Só recursos",
