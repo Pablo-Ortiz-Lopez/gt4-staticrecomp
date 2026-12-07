@@ -3469,3 +3469,15 @@ data of another of the player's discs added after its end, without writing or co
 laid in `open_window` before the runtime boots). One overlay per feature (`GT4_DISC_OVERLAY*`); each record and source is
 checked against the player's disc, and anything that does not match leaves the disc as it is. Used by the Spec II LAN
 menus and the Spec II course movies. Checks: CTest `native_disc_overlay`.
+
+## Contributed from a fork: LAN races in Spec II and GT4 v2.00 (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. docs/fork/LAN.md. A virtual PS2 Network Adaptor (`native/dev9.cpp`, frames over UDP between
+PCs, peers named or found by broadcast) behind a network capsule (`scripts/prepare_net_runtime.py`), two runtime fixes
+(the RTINETB receive before the peer's socket exists; the race load wait that read a seconds value as milliseconds),
+an EE library with the extra entries the LAN code paths need (`tools/fork/missing_entries.py`), a "LAN races" launcher
+switch that also writes a ready-made network configuration to the card, and for Spec II a disc overlay that shows its
+hidden Multi-LAN Race (two Adhoc script constants, through the disc overlays of the "disc overlays" entry, which
+this builds on; the image is never written). Known issue: in Spec II, an Arcade
+race after leaving the LAN menu never loads (restart the game). Checks: `cargo test` (lan, spec2_lan, netcnf), CTest
+`native_disc_overlay`; in game, two instances on one PC pair and race at Fuji in both games.

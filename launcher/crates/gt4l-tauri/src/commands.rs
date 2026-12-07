@@ -443,6 +443,29 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         // original-game hash or enabled RA options. Native target guard stays intact.
         extra.push(("GT4_RA_ENABLED".into(), "0".into()));
     }
+    // Fork (online): LAN races (`gt4l_core::lan`): the adaptor, the PCs of the tailnet and, on a card without one, the
+    // ready-made "GT4Recomp LAN" network configuration. Spec II also gets its hidden LAN menus laid over the player's disc
+    // (without the overlay they stay hidden, so Play stops with the reason); GT4 shows Multi-LAN Race itself.
+    if state.config.settings.is_on(gt4l_core::lan::SETTING) {
+        let overlay = if game.id == games::SPEC2.id {
+            Some(
+                gt4l_disc::spec2_lan::ensure_overlay(&disc, &dirs.prepared())
+                    .map_err(|error| format!("LAN races: the LAN menus could not be read from this disc ({error})."))?,
+            )
+        } else {
+            None
+        };
+        match state.library_of(game).ensure_network_config() {
+            Ok(true) => state::log(&dirs, "lan: the GT4Recomp LAN network configuration was added to the card"),
+            Ok(false) => {}
+            Err(error) => state::log_warn(&dirs, &format!("lan: the network configuration could not be added ({error})")),
+        }
+        let peers = gt4l_platform::lan::tailnet_peers();
+        let names: Vec<String> = peers.iter().map(|peer| format!("{} {}", peer.name, peer.address)).collect();
+        state::log(&dirs, &format!("lan: on; tailnet PCs [{}]", names.join(", ")));
+        let named = std::env::var("GT4_NET_PEERS").ok();
+        extra.extend(gt4l_core::lan::environment(overlay.as_deref(), &peers, named.as_deref()));
+    }
     // GSdx runs the game (decision 0070) unless the player chose CoreGS 2.0 (in the game executable): without a
     // verified GSdx such a session stops here with the error.
     // TASK-108 (release 1.3.0): the graphics card and API of this run (automatic unless the player chose them). The

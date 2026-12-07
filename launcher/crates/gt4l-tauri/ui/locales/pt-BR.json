@@ -238,6 +238,8 @@
   "setting.performance_report.help": "Registra o tempo de cada quadro enquanto você joga, para relatórios de bugs.",
   "setting.discord_rich_presence.label": "Presença no Discord",
   "setting.discord_rich_presence.help": "Mostra no seu perfil do Discord que você está jogando Gran Turismo 4 ou Gran Turismo 4 Spec II enquanto o jogo roda. Mostra o nome do jogo, o GT4Recomp e o tempo da sessão. Nenhum modo, pista, carro, save, conta ou caminho é compartilhado. Ligado por padrão; desligue para manter sua jogatina privada.",
+  "setting.lan.label": "Corridas em LAN",
+  "setting.lan.help": "Ligado, o jogo ganha um adaptador de rede e Arcade > Multi-LAN Race funciona (o Spec II também passa a mostrar esse menu). No jogo, escolha a configuração de rede GT4Recomp LAN, que já vem no cartão de memória. PCs na mesma rede se encontram sozinhos. Para PCs em casas diferentes, instale o Tailscale nos dois e entre com a mesma conta: o launcher os encontra. Desligado, o jogo não tem adaptador, como o original.",
   "setting.check_vu_code.label": "Verificar código VU compilado",
   "setting.check_vu_code.help": "Compara o código compilado da unidade vetorial com a referência enquanto você joga. Mais lento.",
   "choice.check_vu_code.off": "Desligado",

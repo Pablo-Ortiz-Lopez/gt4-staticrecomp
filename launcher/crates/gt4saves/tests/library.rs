@@ -115,6 +115,24 @@ fn harvest_replaces_a_changed_save_and_never_deletes() {
     assert!(lib.replays_dir().join(REPLAY).is_dir(), "a replay missing from the card is kept, not deleted");
 }
 
+// Fork (online): the network configurations (BWNETCNF) the game writes are kept for the next Play; a changed one keeps a
+// copy of the old one.
+#[test]
+fn harvest_keeps_the_network_configuration_for_the_next_play() {
+    let lib = Library::open(&scratch("bwnetcnf"), SPEC2).unwrap();
+    let network = |seed| directory("BWNETCNF", vec![file("BWNETCNF", pattern(1024, seed)), file("ifc000.dat", pattern(300, seed))]);
+    let report = lib.harvest(&Card::build(&[network(5)]).unwrap().to_image()).unwrap();
+    assert_eq!(report.added, vec!["BWNETCNF".to_string()]);
+    let card = Card::from_image(&lib.build_card(&[]).unwrap()).unwrap();
+    let items = card.root().unwrap();
+    assert!(gt4saves::card::same_contents(&items, &[network(5)]), "the next card carries the configuration");
+
+    lib.harvest(&Card::build(&[network(6)]).unwrap().to_image()).unwrap();
+    let kept = folder::import_item(&lib.system_dir().join("BWNETCNF")).unwrap();
+    assert!(gt4saves::card::same_contents(std::slice::from_ref(&kept), &[network(6)]));
+    assert_eq!(fs::read_dir(lib.system_dir().join(".backup")).unwrap().count(), 1, "the old configuration was copied");
+}
+
 // Owner, 2026-11-03: the backups had no limit (74 card images, about 600 MB, in two weeks). Only the newest of each kind
 // stay, and names of any other form are left alone.
 #[test]

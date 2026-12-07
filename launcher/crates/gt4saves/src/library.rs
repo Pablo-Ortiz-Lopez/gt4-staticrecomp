@@ -100,6 +100,11 @@ pub fn slot_name(number: u32) -> String {
 pub const ACTIVE_FOLDER: &str = "Active";
 /// Folder of the copies of the active save made before a harvest replaces it, inside the saves folder.
 pub const ACTIVE_BACKUP_FOLDER: &str = ".backup";
+/// Folder of the console's own card items (not a game's saves) kept between Plays, inside the saves folder.
+pub const SYSTEM_FOLDER: &str = ".system";
+/// The card items of the console kept in [`SYSTEM_FOLDER`]: the network configurations (Sony's `BWNETCNF`, written by the
+/// game's network setup for LAN and online play). A Play builds a fresh card, so without this they were lost at every exit.
+pub const SYSTEM_ITEMS: &[&str] = &["BWNETCNF"];
 /// Prefix of an inactive slot folder (`Save 01`, `Save 02`, ...).
 pub const SLOT_PREFIX: &str = "Save ";
 /// The display name of a save, kept next to the save's game folder (`<slot>/name.txt`, or `Active/name.txt`).
@@ -207,6 +212,11 @@ impl Library {
     /// Folder of the copies of the active save made before a harvest replaced it.
     pub fn active_backup_dir(&self) -> PathBuf {
         self.paths.saves.join(ACTIVE_BACKUP_FOLDER)
+    }
+
+    /// Folder of the console's card items kept between Plays ([`SYSTEM_ITEMS`]).
+    pub fn system_dir(&self) -> PathBuf {
+        self.paths.saves.join(SYSTEM_FOLDER)
     }
 
     /// Folder that holds every replay.
@@ -467,12 +477,18 @@ impl Library {
         Ok(())
     }
 
-    /// Builds the card image for the next Play: the active game save plus `replays`.
-    /// The image is verified by reading it back before it is returned.
+    /// Builds the card image for the next Play: the active game save, the kept console items ([`SYSTEM_ITEMS`]) and
+    /// `replays`. The image is verified by reading it back before it is returned.
     pub fn build_card(&self, replays: &[String]) -> Result<Vec<u8>, LibraryError> {
         let mut items = Vec::new();
         if self.active_save()?.is_some() {
             items.push(folder::import_item(&self.active_dir().join(self.names.game_save))?);
+        }
+        for name in SYSTEM_ITEMS {
+            let path = self.system_dir().join(name);
+            if path.is_dir() {
+                items.push(folder::import_item(&path)?);
+            }
         }
         for name in replays {
             let path = self.replays_dir().join(name);
@@ -519,11 +535,46 @@ impl Library {
                 report.added.push(name);
             } else if self.names.is_replay(&name) {
                 self.add_item(&item, &mut report)?;
+            } else if SYSTEM_ITEMS.contains(&name.as_str()) {
+                self.keep_system_item(&item, &mut report)?;
             } else {
                 report.skipped.push(name);
             }
         }
         Ok(report)
+    }
+
+    /// Fork (online): puts the ready-made LAN network configuration ([`crate::netcnf`]) among the kept console items when
+    /// there is none, so the next card carries it. A configuration already kept (the player's own, or this one from an
+    /// earlier Play) is never touched. Returns whether it was added.
+    pub fn ensure_network_config(&self) -> Result<bool, LibraryError> {
+        if self.system_dir().join(crate::netcnf::FOLDER).exists() {
+            return Ok(false);
+        }
+        fs::create_dir_all(self.system_dir())?;
+        folder::export_item(&self.system_dir(), &crate::netcnf::lan_folder(crate::card_time_now())?)?;
+        Ok(true)
+    }
+
+    /// Keeps a console item of the card (a [`SYSTEM_ITEMS`] name) for the next Play. A changed item replaces the kept one,
+    /// whose copy goes to `<saves>/.system/.backup/<name>-<timestamp>` first; nothing is ever deleted.
+    fn keep_system_item(&self, item: &Node, report: &mut Report) -> Result<(), LibraryError> {
+        let name = item.name();
+        let current = self.system_dir().join(&name);
+        if current.is_dir() {
+            let before = folder::import_item(&current)?;
+            if card::same_contents(std::slice::from_ref(&before), std::slice::from_ref(item)) {
+                report.unchanged.push(name);
+                return Ok(());
+            }
+            let copy_dir = self.system_dir().join(ACTIVE_BACKUP_FOLDER).join(format!("{name}-{}", crate::timestamp()));
+            fs::create_dir_all(&copy_dir)?;
+            fs::rename(&current, copy_dir.join(&name))?;
+        }
+        fs::create_dir_all(self.system_dir())?;
+        folder::export_item(&self.system_dir(), item)?;
+        report.added.push(name);
+        Ok(())
     }
 
     /// Writes a card image to `path`: the previous file (if any) is copied to backups/ first,

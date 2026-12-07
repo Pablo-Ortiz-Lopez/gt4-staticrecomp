@@ -9,6 +9,7 @@ pub mod game;
 pub mod gpu;
 pub mod install_record;
 pub mod known_folder;
+pub mod lan;
 pub mod legacy_install;
 pub mod pad;
 pub mod process;

@@ -13,6 +13,7 @@ pub mod games_layout;
 pub mod gpu;
 pub mod gs_release;
 pub mod gs_table;
+pub mod lan;
 pub mod language;
 pub mod launch;
 pub mod lock;

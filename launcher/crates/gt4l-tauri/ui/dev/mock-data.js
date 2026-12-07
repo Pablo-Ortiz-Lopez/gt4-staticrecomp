@@ -291,6 +291,12 @@
       help: "Shows that you are playing in your Discord profile while a game runs.", default: true, current: true
     };
   }
+  function lanRow() {
+    return {
+      id: "lan", label: "LAN races", group: "general", page: "basic", control: "toggle",
+      help: "Spec II gets a network adaptor and shows Multi-LAN Race.", default: false, current: false
+    };
+  }
 
   // TASK-109 version picker: a fake GitHub release list with stable releases, candidates and drafts that must not show.
   // The mock applies the same rules as gt4l-core version_list.rs (minimum 1.3.0-rc5, drafts out, dates for candidates,
@@ -359,7 +365,7 @@
     fillDisplayRows();
     return {
       max_upscale: maxUpscale,
-      rows: [languageRow(), channelRow(), discordRow()].concat(rows.map(function (row) {
+      rows: [languageRow(), channelRow(), discordRow(), lanRow()].concat(rows.map(function (row) {
         return JSON.parse(JSON.stringify(row));
       }))
     };

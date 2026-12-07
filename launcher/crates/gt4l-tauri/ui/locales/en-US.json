@@ -238,6 +238,8 @@
   "setting.performance_report.help": "Records frame timing while you play for bug reports.",
   "setting.discord_rich_presence.label": "Discord Rich Presence",
   "setting.discord_rich_presence.help": "Shows that you are playing Gran Turismo 4 or Gran Turismo 4 Spec II in your Discord profile while a game runs. Shows the game name, GT4Recomp and the session time. No mode, track, car, save, account or path is shared. On by default; turn it off to keep your play private.",
+  "setting.lan.label": "LAN races",
+  "setting.lan.help": "On, the game gets a network adaptor and Arcade > Multi-LAN Race works (Spec II shows that menu too). In the game, choose the network configuration GT4Recomp LAN, already on the memory card. PCs on the same network find each other. For PCs in different homes, install Tailscale on both and sign in with the same account: the launcher finds them. Off, the game has no adaptor, as the original.",
   "setting.check_vu_code.label": "Check compiled VU code",
   "setting.check_vu_code.help": "Compares compiled vector-unit code with the reference while playing. Slower.",
   "choice.check_vu_code.off": "Off",
