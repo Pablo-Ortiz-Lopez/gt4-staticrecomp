@@ -437,6 +437,56 @@
       slider("lstick_deadzone", "Left stick deadzone", 24), slider("rstick_deadzone", "Right stick deadzone", 26.5)];
   }
   var analog = analogDefaults();
+  var editorSave = root.GT4_MOCK_EDITOR_SAVE;
+  // What gt4save-cli apply does, roughly, so the page can be tried without the editor.
+  function editorApply(changes) {
+    var s = editorSave;
+    if (changes.money !== undefined) s.money = changes.money;
+    if (changes.day !== undefined) s.day = changes.day;
+    if (changes.profile) {
+      Object.assign(s.profile, changes.profile);
+      ["user_name", "total_prize_money", "total_prize_cars", "aspec_distance_m", "bspec_distance_m"].forEach(function (k) { s[k] = s.profile[k]; });
+    }
+    if (changes.options) {
+      s.options.forEach(function (o) { if (changes.options[o.name] !== undefined) o.value = changes.options[o.name]; });
+    }
+    (changes.events || []).forEach(function (e) {
+      s.events.forEach(function (c) { c.events.forEach(function (ev) { if (ev.index === e.index) Object.assign(ev, e); }); });
+    });
+    if (changes.presents) {
+      s.presents.cars.concat(s.presents.courses).forEach(function (p) { if (changes.presents[p.index] !== undefined) p.unlocked = changes.presents[p.index]; });
+    }
+    if (changes.used_car) {
+      if (changes.used_car.week !== undefined) s.used_car.week = changes.used_car.week;
+      var sold = changes.used_car.soldout || {};
+      ["eighties", "early_nineties", "late_nineties"].forEach(function (g) {
+        (s.used_car[g] || []).forEach(function (c) { if (sold[c.index] !== undefined) c.soldout = sold[c.index]; });
+      });
+    }
+    if (changes.garage) {
+      var g = changes.garage;
+      if (g.wipe) { s.garage.cars = []; s.garage.riding = -1; }
+      (g.remove || []).forEach(function (slot) { s.garage.cars = s.garage.cars.filter(function (c) { return c.slot !== slot; }); });
+      (g.add || []).forEach(function (a) {
+        var car = s.catalog.filter(function (c) { return c.code === a.code; })[0];
+        var used = s.garage.cars.map(function (c) { return c.slot; });
+        var slot = 0;
+        while (used.indexOf(slot) >= 0) slot++;
+        s.garage.cars.push({ slot: slot, code: a.code, label: car.label, name: car.name, variation: a.variation,
+          color: (car.variations[a.variation] || {}).color || null, odometer: 0, has_data: false });
+      });
+      s.garage.count = s.cars = s.garage.cars.length;
+    }
+    if (changes.current_car && s.current_car) {
+      Object.assign(s.current_car.status, changes.current_car.status || {});
+      (changes.current_car.sheets || []).forEach(function (fields, i) { Object.assign(s.current_car.sheets[i], fields); });
+    }
+  }
+  function editorView() {
+    var mode = query.get("editor") || "";
+    return { game: "spec2", game_name: "Gran Turismo 4 Spec II", available: mode !== "missing", locked: mode === "locked",
+      save: mode === "nosave" ? null : JSON.parse(JSON.stringify(editorSave)) };
+  }
 
   function base(source) { return String(source).split("|")[0].trim(); }
   function familyOf(source) { return base(source).split(":")[0]; }
@@ -850,6 +900,14 @@
         bindings = JSON.parse(JSON.stringify(DEFAULT_SOURCES));
         analog = analogDefaults();
         return controlsView();
+      // Fork: the save editor (?editor=missing|nosave|locked).
+      case "save_editor_info":
+        return editorView();
+      case "save_editor_apply":
+        editorApply(args.changes || {});
+        return editorView();
+      case "save_editor_export_region":
+        return { ok: true, folder: "C:\Users\Player\Documents\BASCUS-97328GAMEDATA", type: args.target };
       case "saves_list":
         return libraryView("saves");
       case "saves_import":

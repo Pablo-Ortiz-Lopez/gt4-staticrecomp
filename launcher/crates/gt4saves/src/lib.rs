@@ -8,6 +8,7 @@
 //! * [`migration`]: the one-time copy of the old AppData library to `Documents\Gran Turismo 4`.
 
 pub mod card;
+pub mod edit;
 pub mod ecc;
 pub mod folder;
 pub mod library;

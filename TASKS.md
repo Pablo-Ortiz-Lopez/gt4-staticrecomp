@@ -3438,3 +3438,12 @@ deadzone, for TASK-159's camera: `camera_360`, sent as `GT4_CAMERA_360` and writ
 gives the right stick back to the game (throttle and brake on the stick, as on the PS2). On by default, as the game is
 without the variable. Checks: `launch_contract` (the variable is always stated, the `game.ini` key matches Play), the
 settings table test (the toggle sits with the right stick), `native_standalone` (eight keys in the sample `game.ini`).
+## Contributed from a fork: Save editor tab (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. docs/fork/SAVE-EDITOR.md. A **Save editor** tab that edits the active save of the selected game
+in place (money, days, profile, options, events, garage, current car, presents, used cars; a copy converted to another
+region) through `gt4save-cli`, a command-line front end in a fork of Nenkai's GT4SaveEditor/PDTools (MIT, .NET, run as a
+separate program, never linked). The edit runs on a copy and is swapped in only after `gt4saves::edit` checks it; the
+runtime card is harvested first and parked after, so the next Play starts from the edited save. Open: how the editor
+is packaged (about 140 MB self-contained). Checks: `cargo test -p gt4saves` (edit rules), `tests/edit_real.rs` (with a
+real library copy); in game, edited credits show after Play.

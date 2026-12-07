@@ -16,6 +16,7 @@ mod pad_service;
 mod relocation;
 mod renderer_switch;
 mod saves;
+mod save_editor;
 mod log_bundle;
 mod session_log;
 mod setup;
@@ -240,6 +241,9 @@ fn main() {
             commands::saves_new,
             commands::saves_export,
             commands::saves_rename,
+            save_editor::save_editor_info,
+            save_editor::save_editor_apply,
+            save_editor::save_editor_export_region,
             commands::replays_list,
             commands::replays_import,
             commands::replays_delete,
