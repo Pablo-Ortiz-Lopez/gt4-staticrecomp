@@ -445,12 +445,12 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         // Fork: Spec II's course movies, read from the Gran Turismo 4 image set up in the launcher and from the asset discs
         // (Settings > Games; `gt4l_disc::spec2_movies`: each gives the courses the ones before it lack), laid over
         // the disc through their own overlay. Without a usable source Play goes on without them and the log says why.
-        // The PAL opening (`spec2_pal_intro`, from a converted PAL disc) and the PAL music (`spec2_pal_music`, from a PAL
-        // disc) come through the same overlay.
+        // The PAL opening (from a converted PAL disc) and the PAL music (from a PAL disc), one option (`spec2_pal`),
+        // come through the same overlay.
         let wants = gt4l_disc::spec2_movies::Wants {
             courses: state.config.settings.is_on("spec2_course_movies"),
-            intro: state.config.settings.is_on("spec2_pal_intro"),
-            music: state.config.settings.is_on("spec2_pal_music"),
+            intro: state.config.settings.is_on("spec2_pal"),
+            music: state.config.settings.is_on("spec2_pal"),
         };
         if wants.courses || wants.intro || wants.music {
             let mut sources = Vec::new();

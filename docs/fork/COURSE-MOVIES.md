@@ -76,7 +76,8 @@ usable source Play goes on without the movies and the log says why.
 
 ## The PAL opening
 
-**PAL opening in Spec II** (Settings > General, off by default) makes Spec II open with the European Gran Turismo 4
+**PAL opening and music in Spec II** (Settings > General, off by default; one option for this section and the next)
+makes Spec II open with the European Gran Turismo 4
 opening (another song) instead of its own `opening_us.pss`. It comes through the same overlay: the `opening_us.pss`
 record of `mpeg/main` points at the `opening` movie of the first source that has one Spec II can play, in practice a
 PAL GT4 disc's converted folder (`Wants::intro` in `spec2_movies.rs`). Without such a source Spec II plays its own.
@@ -91,7 +92,7 @@ PAL GT4 disc's converted folder (`Wants::intro` in `spec2_movies.rs`). Without s
 
 ## The PAL music
 
-**PAL music in Spec II** (Settings > General, off by default) gives Spec II the songs only the European Gran Turismo 4
+The same option (**PAL opening and music in Spec II**) gives Spec II the songs only the European Gran Turismo 4
 has, read from a PAL GT4 asset disc, through the same overlay (`Wants::music`; the music list in `mads.rs`):
 
 - Spec II's music is in `sound_gt/ads/us`: 65 race and photo tracks, listed in `ads.inf` (`MADS`: a table of id, file,
