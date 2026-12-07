@@ -1353,7 +1353,8 @@ pub async fn asset_discs_convert(path: String, app: AppHandle, shared: State<'_,
 
 /// Fork: packs what the asset discs give (the PAL opening, the PAL music the game lacks, converted course movies) into
 /// a zip the player picks (`gt4l_disc::media_pack::export`), emitting `media-export-progress` `{done, total}` in bytes.
-/// Courses the player's Gran Turismo 4 image has a movie for are left out. The answer is `{movies, music, bytes}`, or
+/// The course movies of the player's own Gran Turismo 4 image go in too (another player may have only Spec II). The
+/// answer is `{movies, music, bytes}`, or
 /// `None` when the picker is closed.
 #[tauri::command]
 pub async fn media_pack_export(app: AppHandle, shared: State<'_, Shared>) -> Result<Option<Value>, String> {
@@ -1363,7 +1364,7 @@ pub async fn media_pack_export(app: AppHandle, shared: State<'_, Shared>) -> Res
             Installed::Ready { image, .. } => gt4l_platform::disk::game_readable_path(&image),
             _ => None,
         };
-        (own_game, overlay_sources(&state, false), state.game_dirs(&games::SPEC2))
+        (own_game, overlay_sources(&state, true), state.game_dirs(&games::SPEC2))
     };
     tauri::async_runtime::spawn_blocking(move || {
         let language = state::current_language();

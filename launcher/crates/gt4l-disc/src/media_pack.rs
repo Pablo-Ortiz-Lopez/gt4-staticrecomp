@@ -99,19 +99,15 @@ fn needed_music(own_game: Option<&Path>, disc: &mut SourceDisc) -> Option<BTreeS
     Some(needed)
 }
 
-/// Packs the media of `sources` (asset disc images and converted movie folders, in the order the overlays use them)
-/// into the zip `out`. A course `own_game` (the exporter's Gran Turismo 4 image) already has a movie for is left out:
-/// the player who gets the pack has that disc too. The opening always goes in, and the music of the first source that
-/// has a PAL music list: the list and the tracks `own_game`'s list lacks (all of them without `own_game`). `progress` gets (bytes written, bytes in all). The zip is written under a temporary name and
+/// Packs the media of `sources` (the exporter's Gran Turismo 4 image, asset disc images and converted movie folders, in
+/// the order the overlays use them) into the zip `out`. Every course movie goes in, each from the first source that has
+/// it, those of the exporter's own Gran Turismo 4 too (owner, 2026-12-08): the player who gets the pack may have only
+/// Spec II, which lacks them. The opening goes in, and the music of the first source that has a PAL music list: the list
+/// and the tracks `own_game`'s list lacks (all of them without `own_game`). `progress` gets (bytes written, bytes in all). The zip is written under a temporary name and
 /// renamed when whole.
 pub fn export(own_game: Option<&Path>, sources: &[PathBuf], out: &Path, mut progress: impl FnMut(u64, u64)) -> Result<Exported, String> {
-    let owned: BTreeSet<String> =
-        own_game.and_then(|game| SourceDisc::open(game).ok()).map(|disc| disc.movies.into_keys().collect()).unwrap_or_default();
     let mut opened: Vec<SourceDisc> = Vec::new();
     for source in sources {
-        if own_game.is_some_and(|game| game == source.as_path()) {
-            continue;
-        }
         if let Ok(disc) = SourceDisc::open(source) {
             opened.push(disc);
         }
@@ -121,8 +117,7 @@ pub fn export(own_game: Option<&Path>, sources: &[PathBuf], out: &Path, mut prog
     let mut pieces = Vec::new();
     for (index, disc) in opened.iter().enumerate() {
         for (course, movie) in &disc.movies {
-            let wanted = course == INTRO_MOVIE || !owned.contains(course);
-            if wanted && plain_name(course) && !manifest.movies.contains(course) {
+            if plain_name(course) && !manifest.movies.contains(course) {
                 manifest.movies.push(course.clone());
                 pieces.push(Piece { entry: format!("movies/{course}.pss"), source: index, file: movie.file, offset: movie.offset, size: u64::from(movie.size) });
             }
