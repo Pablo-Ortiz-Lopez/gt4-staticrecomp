@@ -75,5 +75,10 @@ struct PadCandidate {
 // The pad to read: the chosen one (same GUID and serial), else the first pad of the chosen model, else controller 1 (the
 // lowest instance id). False with no pad. The launcher applies the same rule (gt4l-platform pad::chosen_pad).
 bool choose_pad(const std::vector<PadCandidate> &pads, const PadChoice *choice, std::uint32_t &instance);
+// Fork (split screen): player 1's pad when player 2 has its own choice (GT4_PAD2, `avoid`): player 1's chosen model when
+// it is connected, else controller 1 of the pads `avoid` does not name, else controller 1. The launcher applies the same
+// rule (gt4l-platform pad::players).
+bool choose_pad(const std::vector<PadCandidate> &pads, const PadChoice *choice, const PadChoice *avoid,
+                std::uint32_t &instance);
 
 } // namespace gt4::pad

@@ -10,6 +10,10 @@
 //!   controller is not the one being read (nothing stored yet, or that pad is unplugged) for `CHOICE_SETTLE`, the pad
 //!   being read is stored in its place (`choice_to_store`). So at every launcher start the pads are mapped again: the
 //!   controller chosen last time stays selected when it is connected, and otherwise the first one connected is.
+//! - Fork (split screen): each pad also carries its SDL `id` and the `player` it is now (1, 2 or null, from the
+//!   `controller` and `controller_2` settings, `pad::players`), and `choice2` is player 2's setting. The page may show
+//!   another pad than player 1's (`Handle::set_view`): the named pad (`name`, `kind`, `active`), the live readings, the
+//!   navigation and a rebind capture then follow that pad, while the game's players stay as they are.
 //! - `pad-live` `{sources, sticks}`: about 60 times a second while a pad is connected and the window is shown.
 //!   `sources` holds the pressure (0..1) of each controls-file source (`xinput:A`, `xinput:LT`...); the page maps
 //!   them to the DS2 buttons through the controls file. `sticks.left|right` are -1..1, y positive down.
@@ -57,6 +61,8 @@ pub struct Handle {
     commands: Sender<Command>,
     status: Arc<Mutex<Value>>,
     active: Arc<AtomicBool>,
+    /// Fork (split screen): the pad the Controls page shows (its SDL id), `None` for player 1's.
+    view: Arc<Mutex<Option<u32>>>,
 }
 
 impl Handle {
@@ -71,6 +77,17 @@ impl Handle {
 
     pub fn cancel_capture(&self) {
         let _ = self.commands.send(Command::Cancel);
+    }
+
+    /// Fork (split screen): the pad the Controls page shows; `None` (or a pad that is gone) shows player 1's.
+    pub fn set_view(&self, id: Option<u32>) {
+        if let Ok(mut view) = self.view.lock() {
+            *view = id;
+        }
+    }
+
+    fn view(&self) -> Option<u32> {
+        self.view.lock().map(|view| *view).unwrap_or(None)
     }
 
     /// False while the window is hidden for a game: the service stops reading the pad.
@@ -94,6 +111,7 @@ pub fn spawn(app: AppHandle) -> Handle {
         commands,
         status: Arc::new(Mutex::new(status_json(false, &[], &[], None, pad::AUTO_CONTROLLER, "starting"))),
         active: Arc::new(AtomicBool::new(true)),
+        view: Arc::new(Mutex::new(None)),
     };
     let worker = handle.clone();
     let spawned = std::thread::Builder::new()
@@ -139,12 +157,30 @@ pub fn status_json(
     })
 }
 
-/// TASK-148: the `controller` setting, read from the launcher's state each tick (a change on the Controls page takes
-/// effect at once).
-fn controller_setting(app: &AppHandle) -> String {
+/// Fork (split screen): adds each pad's SDL `id` and `player` (1, 2 or null) and player 2's setting (`choice2`).
+pub fn add_players(status: &mut Value, pads: &[PadInfo], players: (Option<u32>, Option<u32>), choice2: &str) {
+    if let Some(list) = status["pads"].as_array_mut() {
+        for (entry, pad) in list.iter_mut().zip(pads) {
+            let player = if Some(pad.id) == players.0 {
+                json!(1)
+            } else if Some(pad.id) == players.1 {
+                json!(2)
+            } else {
+                Value::Null
+            };
+            entry["id"] = json!(pad.id);
+            entry["player"] = player;
+        }
+    }
+    status["choice2"] = json!(choice2);
+}
+
+/// TASK-148: the `controller` setting (and, fork, `controller_2`), read from the launcher's state each tick (a change on
+/// the Controls page takes effect at once).
+fn controller_settings(app: &AppHandle) -> (String, String) {
     let shared = app.state::<Shared>();
     let state = state::lock(shared.inner());
-    state.config.settings.get("controller").to_string()
+    (state.config.settings.get("controller").to_string(), state.config.settings.get("controller_2").to_string())
 }
 
 /// The `controller` value to store in place of `stored`: the key of the pad being read when it differs (nothing stored
@@ -276,24 +312,29 @@ fn run(app: AppHandle, commands: Receiver<Command>, handle: Handle) {
         pads.pump();
         let infos = pads.connected();
         let unrecognized = pads.unrecognized();
-        let choice_text = controller_setting(&app);
+        let (choice_text, choice2_text) = controller_settings(&app);
         let choice = PadChoice::parse(&choice_text);
+        let choice2 = PadChoice::parse(&choice2_text);
         let identities: Vec<PadIdentity<'_>> =
             infos.iter().map(|pad| PadIdentity { id: pad.id, guid: &pad.guid, serial: &pad.serial }).collect();
-        let active_id = pad::chosen_pad(&identities, choice.as_ref());
+        let players = pad::players(&identities, choice.as_ref(), choice2.as_ref());
+        let player_one = players.0.and_then(|id| infos.iter().find(|pad| pad.id == id));
+        // The pad the page shows: the one it asked for while it is connected, else player 1's.
+        let active_id = handle.view().filter(|id| infos.iter().any(|pad| pad.id == *id)).or(players.0);
         let active_info = active_id.and_then(|id| infos.iter().find(|pad| pad.id == id));
-        match choice_to_store(&choice_text, active_info) {
+        match choice_to_store(&choice_text, player_one) {
             Some(key) => {
                 let since = *unsettled_since.get_or_insert_with(Instant::now);
                 if since.elapsed() >= CHOICE_SETTLE {
-                    let name = active_info.map(|pad| pad.name.as_str()).unwrap_or_default();
+                    let name = player_one.map(|pad| pad.name.as_str()).unwrap_or_default();
                     store_controller(&app, &key, name);
                     unsettled_since = None;
                 }
             }
             None => unsettled_since = None,
         }
-        let status = status_json(true, &infos, &unrecognized, active_info, &choice_text, "");
+        let mut status = status_json(true, &infos, &unrecognized, active_info, &choice_text, "");
+        add_players(&mut status, &infos, players, &choice2_text);
         if status != last_status {
             publish(Some(&app), &handle, status.clone());
             last_status = status;
@@ -413,6 +454,18 @@ mod tests {
         assert_eq!(choice_to_store(XBOX, None), None, "no pad: the stored controller is kept");
         let other_unit = format!("{DUALSENSE}/ff:ff");
         assert_eq!(choice_to_store(&other_unit, Some(&pads[0])), Some(dualsense), "another DualSense is read: it is stored");
+    }
+
+    #[test]
+    fn each_pad_says_which_player_it_is() {
+        let pads = [info(3, "DualSense Wireless Controller", DUALSENSE, ""), info(5, "Xbox 360 Controller", XBOX, ""), info(9, "Pad", XBOX, "")];
+        let mut status = status_json(true, &pads, &[], Some(&pads[1]), XBOX, "");
+        add_players(&mut status, &pads, (Some(5), Some(3)), DUALSENSE);
+        assert_eq!(status["pads"][0]["player"], json!(2));
+        assert_eq!(status["pads"][1]["player"], json!(1));
+        assert_eq!(status["pads"][2]["player"], Value::Null, "a third pad plays for nobody");
+        assert_eq!(status["pads"][2]["id"], json!(9));
+        assert_eq!(status["choice2"], json!(DUALSENSE));
     }
 
     #[test]

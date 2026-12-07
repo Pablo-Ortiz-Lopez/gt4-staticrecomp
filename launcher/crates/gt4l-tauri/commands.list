@@ -45,6 +45,8 @@ media_pack_import
 media_pack_remove
 get_controls
 pad_status
+pad_view
+pad_assign
 capture_binding
 cancel_capture
 reset_binding

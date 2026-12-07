@@ -76,6 +76,8 @@ private:
   // for it, the scan keeps looking for it every two seconds.
   gt4::pad::PadChoice pad_choice_;
   bool has_pad_choice_ = false;
+  gt4::pad::PadChoice avoid_choice_;  // fork (split screen): player 2's choice, which player 1 keeps away from
+  bool has_avoid_choice_ = false;
   bool reading_choice_ = false;
   ULONGLONG rumble_sent_at_ = 0;
   bool sdl_initialized_ = false;

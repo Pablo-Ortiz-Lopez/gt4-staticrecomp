@@ -84,9 +84,11 @@ ControllerInput::ControllerInput(ControlMap map, gt4::pad::Backend backend, int 
     sdl_initialized_ = true;
     // TASK-148: the controller chosen on the launcher's Controls page. SDL itself reads SDL_GAMECONTROLLERCONFIG_FILE (the
     // player's own mappings) at SDL_Init.
-    has_pad_choice_ = player_ == 1 && gt4::pad::parse_pad_choice(std::getenv("GT4_PAD"), pad_choice_);
+    // Fork (split screen): player 2's own controller (GT4_PAD2). Player 1 keeps away from it when its own is missing.
+    has_pad_choice_ = gt4::pad::parse_pad_choice(std::getenv(player_ == 1 ? "GT4_PAD" : "GT4_PAD2"), pad_choice_);
+    has_avoid_choice_ = player_ == 1 && gt4::pad::parse_pad_choice(std::getenv("GT4_PAD2"), avoid_choice_);
     if (has_pad_choice_)
-      std::fprintf(stderr, "[input] controller chosen in the launcher: %s%s%s\n", pad_choice_.guid.c_str(),
+      std::fprintf(stderr, "[input] player %d controller chosen in the launcher: %s%s%s\n", player_, pad_choice_.guid.c_str(),
                    pad_choice_.serial.empty() ? "" : " serial ", pad_choice_.serial.c_str());
   }
 }
@@ -262,9 +264,11 @@ PadState ControllerInput::poll_sdl(bool focused) {
       SDL_GUIDToString(SDL_GetGamepadGUIDForID(ids[index]), guid, sizeof guid);
       candidate.guid = guid;
       // The serial is read only to tell one of two pads of the chosen model apart (it needs the pad open).
-      if (has_pad_choice_ && !pad_choice_.serial.empty()) {
-        gt4::pad::PadChoice model;
-        if (gt4::pad::parse_pad_choice(guid, model) && model.guid == pad_choice_.guid) {
+      gt4::pad::PadChoice model;
+      const bool parsed = gt4::pad::parse_pad_choice(guid, model);
+      if (parsed && ((has_pad_choice_ && !pad_choice_.serial.empty() && model.guid == pad_choice_.guid) ||
+                     (has_avoid_choice_ && !avoid_choice_.serial.empty() && model.guid == avoid_choice_.guid))) {
+        {
           if (SDL_Gamepad *probe = SDL_OpenGamepad(ids[index])) {
             const char *serial = SDL_GetGamepadSerial(probe);
             candidate.serial = serial ? serial : "";
@@ -275,7 +279,8 @@ PadState ControllerInput::poll_sdl(bool focused) {
       candidates.push_back(candidate);
     }
     std::uint32_t chosen = 0;
-    if (gt4::pad::choose_pad(candidates, has_pad_choice_ ? &pad_choice_ : nullptr, chosen) &&
+    if (gt4::pad::choose_pad(candidates, has_pad_choice_ ? &pad_choice_ : nullptr,
+                             has_avoid_choice_ ? &avoid_choice_ : nullptr, chosen) &&
         (!sdl_pad_ || SDL_GetGamepadID(sdl_pad_) != chosen)) {
       close_sdl_pad();
       motors_ = 0;

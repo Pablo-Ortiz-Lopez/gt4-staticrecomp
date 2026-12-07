@@ -130,6 +130,18 @@ pub const SETTINGS: &[SettingDef] = &[
         default: crate::controller::AUTO_CONTROLLER,
         connected: true,
     },
+    // Fork (split screen): player 2's controller (PS2 port 2), chosen on the Controls page next to player 1's.
+    SettingDef {
+        id: "controller_2",
+        page: Page::General,
+        group: "Controls",
+        title: "Player 2 controller",
+        info: "The controller of player 2 in the game's two-player mode. Automatic: the first connected controller that is \
+               not player 1's.",
+        kind: Kind::Controller,
+        default: crate::controller::AUTO_CONTROLLER,
+        connected: true,
+    },
     SettingDef {
         id: "trigger_full_range",
         page: Page::General,
