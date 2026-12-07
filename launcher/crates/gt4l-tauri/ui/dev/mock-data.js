@@ -904,7 +904,7 @@
         editorApply(args.changes || {});
         return editorView();
       case "save_editor_export_region":
-        return { ok: true, folder: "C:\Users\Player\Documents\BASCUS-97328GAMEDATA", type: args.target };
+        return { ok: true, folder: "C:\\Users\\Player\\Documents\\BASCUS-97328GAMEDATA", type: args.target };
       case "saves_list":
         return libraryView("saves");
       case "saves_import":
