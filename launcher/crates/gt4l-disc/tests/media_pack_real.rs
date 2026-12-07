@@ -40,6 +40,11 @@ fn a_pack_stands_in_for_the_asset_discs() {
         assert_eq!((pack.intro, pack.music_tracks), (discs.intro, discs.music_tracks));
         assert_eq!((pack.courses, pack.new_records, pack.movies), (discs.courses, discs.new_records, discs.movies));
     }
+    // A player with only Spec II and the pack gets every course movie the exporter's discs give (owner, 2026-12-08: the
+    // course movies of the exporter's own Gran Turismo 4 go in the pack too).
+    let (_, pack_only) = spec2_movies::overlay_bytes(&spec2, std::slice::from_ref(&pack), wants, &root.join("pack-only")).unwrap();
+    println!("pack only: {pack_only:?}");
+    assert_eq!((pack_only.courses, pack_only.new_records), (from_discs.courses, from_discs.new_records), "Spec II alone");
     let list = |folder: &str| std::fs::read(root.join(folder).join(spec2_movies::MUSIC_LIST_FILE)).unwrap();
     assert_eq!(list("pack-spec2"), list("discs-spec2"), "the same music list");
     assert_eq!(list("pack-gt4"), list("discs-gt4"), "the same music list");
