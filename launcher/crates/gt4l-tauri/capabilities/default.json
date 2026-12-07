@@ -34,6 +34,8 @@
     "allow-replays-delete",
     "allow-get-controls",
     "allow-pad-status",
+    "allow-pad-view",
+    "allow-pad-assign",
     "allow-capture-binding",
     "allow-cancel-capture",
     "allow-reset-binding",

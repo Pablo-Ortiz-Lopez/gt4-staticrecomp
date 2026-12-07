@@ -43,6 +43,44 @@ pub fn is_controller_setting(value: &str) -> bool {
     value == AUTO_CONTROLLER || PadChoice::parse(value).is_some()
 }
 
+/// Fork (split screen): one connected controller as the Controls page shows it: its stored text and the player it is now
+/// (`gt4l_platform::pad::players`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+    pub key: String,
+    pub player: Option<u8>,
+}
+
+/// Fork (split screen): the `controller` and `controller_2` values that make `pads[target]` player `player` (1 or 2).
+/// What the other player had moves: the controller player 1 leaves goes to player 2 when it was player 2's; player 2's
+/// controller becomes player 1's when player 1's own is moved to player 2, or else another connected one. Both values
+/// name connected controllers afterwards (an automatic player 2 is stored as it is now). `Err` when player 1 would be left
+/// without a controller (a single one connected).
+pub fn assign(pads: &[Seat], target: usize, player: u8) -> Result<(String, String), &'static str> {
+    let chosen = pads.get(target).ok_or("that controller is not connected")?;
+    let seat = |wanted: u8| pads.iter().find(|pad| pad.player == Some(wanted)).map(|pad| pad.key.clone());
+    let (one, two) = (seat(1), seat(2));
+    match player {
+        1 => {
+            let second = match chosen.player {
+                Some(2) => one,
+                _ => two,
+            };
+            Ok((chosen.key.clone(), second.unwrap_or_else(|| AUTO_CONTROLLER.to_string())))
+        }
+        2 => {
+            let first = match chosen.player {
+                Some(1) => two
+                    .or_else(|| pads.iter().enumerate().find(|(index, _)| *index != target).map(|(_, pad)| pad.key.clone()))
+                    .ok_or("connect another controller for player 1 first")?,
+                _ => one.ok_or("connect another controller for player 1 first")?,
+            };
+            Ok((first, chosen.key.clone()))
+        }
+        _ => Err("there are two players"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +99,24 @@ mod tests {
         assert_eq!(PadChoice::key(&DUALSENSE.to_ascii_uppercase(), "a0:ab:51:12:34:56"), format!("{DUALSENSE}/a0:ab:51:12:34:56"));
         assert_eq!(PadChoice::key(XBOX, ""), XBOX);
         assert!(is_controller_setting("auto") && is_controller_setting(XBOX) && !is_controller_setting(""));
+    }
+
+    #[test]
+    fn assigning_a_player_moves_the_other_one() {
+        let seat = |key: &str, player: Option<u8>| Seat { key: key.to_string(), player };
+        let (a, b, c) = (XBOX, DUALSENSE, "03000000d620000011a7000000000000");
+        let pads = [seat(a, Some(1)), seat(b, Some(2)), seat(c, None)];
+        assert_eq!(assign(&pads, 1, 1), Ok((b.to_string(), a.to_string())), "player 2's pad to player 1: they swap");
+        assert_eq!(assign(&pads, 0, 2), Ok((b.to_string(), a.to_string())), "player 1's pad to player 2: they swap");
+        assert_eq!(assign(&pads, 2, 1), Ok((c.to_string(), b.to_string())), "a third pad to player 1: player 2 stays");
+        assert_eq!(assign(&pads, 2, 2), Ok((a.to_string(), c.to_string())), "a third pad to player 2: player 1 stays");
+        assert_eq!(assign(&pads, 0, 1), Ok((a.to_string(), b.to_string())), "already player 1: the automatic player 2 is stored");
+        let alone = [seat(a, Some(1))];
+        assert!(assign(&alone, 0, 2).is_err(), "player 1 cannot be left without a controller");
+        assert_eq!(assign(&alone, 0, 1), Ok((a.to_string(), AUTO_CONTROLLER.to_string())));
+        let no_second = [seat(a, Some(1)), seat(b, None)];
+        assert_eq!(assign(&no_second, 0, 2), Ok((b.to_string(), a.to_string())), "the other pad becomes player 1's");
+        assert!(assign(&pads, 5, 1).is_err() && assign(&pads, 0, 3).is_err());
     }
 
 }

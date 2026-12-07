@@ -205,6 +205,18 @@ void check_chosen_pad() {
   require(parse_pad_choice("03000000d620000011a7000000000000", choice) && choose_pad(pads, &choice, chosen) && chosen == 3,
           "the chosen model is unplugged: controller 1");
   require(!choose_pad({}, &choice, chosen), "no pad");
+  // Fork (split screen): player 1 keeps away from player 2's choice (GT4_PAD2) when its own is not connected.
+  PadChoice second;
+  require(parse_pad_choice(xbox.c_str(), second), "player 2's choice");
+  require(choose_pad(pads, &choice, &second, chosen) && chosen == 7, "player 1's model is unplugged: not player 2's pad");
+  PadChoice own;
+  require(parse_pad_choice(xbox.c_str(), own) && choose_pad(pads, &own, &second, chosen) && chosen == 3,
+          "the same choice for both: player 1 reads it");
+  require(choose_pad({pads[0]}, &choice, &second, chosen) && chosen == 3, "a single pad is player 1's");
+  require(parse_pad_choice((dualsense + "/a0:ab:51:00:00:01").c_str(), second) &&
+              choose_pad(pads, nullptr, &second, chosen) && chosen == 3,
+          "player 2's unit is avoided, not its whole model");
+  require(choose_pad({pads[1], pads[2]}, nullptr, &second, chosen) && chosen == 9, "the other unit of player 2's model");
   std::fprintf(stderr, "PASS: controller chosen in the launcher (GT4_PAD)\n");
 }
 

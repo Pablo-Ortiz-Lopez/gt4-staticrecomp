@@ -429,6 +429,9 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
     if let Some(choice) = launch::controller_environment(&state.config.settings) {
         extra.push(("GT4_PAD".into(), choice));
     }
+    if let Some(choice) = launch::second_controller_environment(&state.config.settings) {
+        extra.push(("GT4_PAD2".into(), choice));
+    }
     let mappings = state.user_dirs.config_dir().join(launch::GAMEPAD_MAPPINGS_FILE);
     if mappings.exists() {
         extra.push(("SDL_GAMECONTROLLERCONFIG_FILE".into(), mappings.display().to_string()));
@@ -901,6 +904,37 @@ pub fn cancel_capture(shared: State<'_, Shared>, pads: State<'_, pad_service::Ha
 #[tauri::command]
 pub fn pad_status(pads: State<'_, pad_service::Handle>) -> Result<Value, String> {
     Ok(pads.inner().status())
+}
+
+/// Fork (split screen): `pad_view({id})`: the Controls page shows the pad with this SDL id (`null`: player 1's). The live
+/// view, navigation and rebinding follow it; who plays with which pad does not change.
+#[tauri::command]
+pub fn pad_view(id: Option<u32>, pads: State<'_, pad_service::Handle>) -> Result<(), String> {
+    pads.inner().set_view(id);
+    Ok(())
+}
+
+/// Fork (split screen): `pad_assign({id, player})`: makes the connected pad `id` player `player` (1 or 2), moving the
+/// other player's pad as `gt4l_core::controller::assign` says, and stores both `controller` settings.
+#[tauri::command]
+pub fn pad_assign(id: u32, player: u8, shared: State<'_, Shared>, pads: State<'_, pad_service::Handle>) -> Result<(), String> {
+    let status = pads.inner().status();
+    let list = status["pads"].as_array().cloned().unwrap_or_default();
+    let seats: Vec<gt4l_core::controller::Seat> = list
+        .iter()
+        .map(|pad| gt4l_core::controller::Seat {
+            key: pad["key"].as_str().unwrap_or_default().to_string(),
+            player: pad["player"].as_u64().and_then(|n| u8::try_from(n).ok()),
+        })
+        .collect();
+    let target = list.iter().position(|pad| pad["id"].as_u64() == Some(u64::from(id))).ok_or("that controller is not connected")?;
+    let (first, second) = gt4l_core::controller::assign(&seats, target, player)?;
+    let mut state = lock(shared.inner());
+    state.config.settings.set_by_user("controller", &first).map_err(|error| error.to_string())?;
+    state.config.settings.set_by_user("controller_2", &second).map_err(|error| error.to_string())?;
+    state.save_config();
+    state::log(&state.dirs, &format!("controller input: player 1 {first}, player 2 {second}"));
+    Ok(())
 }
 
 /// `assign_binding({control, source, swap})`: binds `source` (`xinput:RB`, `key:Q`) to the button `control`, in place

@@ -166,6 +166,7 @@ pub fn settings_table_with_monitors(
             || definition.id == "coregs_sharpening"
             || definition.id == "frame_rate"
             || definition.id == "controller"
+            || definition.id == "controller_2"
         {
             continue;
         }

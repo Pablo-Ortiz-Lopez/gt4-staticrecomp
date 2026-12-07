@@ -438,6 +438,9 @@ void check_resolve() {
           "pad takes a controller, not auto or other text");
     check(has(sa::resolve(pad, chosen.access()).set, "GT4_PAD", "050000004c050000e60c000000810000/a0:ab:51:12:34:56"),
           "game.ini's pad becomes GT4_PAD");
+    pad.config = sa::parse_config("version=1\npad2=030000005e0400008e02000014010000\n");
+    check(pad.config->warnings.empty() && has(sa::resolve(pad, chosen.access()).set, "GT4_PAD2", "030000005e0400008e02000014010000"),
+          "game.ini's pad2 (player 2's controller) becomes GT4_PAD2");
     // TASK-159: the 360-degree chase camera, for any renderer; only 0 and 1, on (1) when the key is absent.
     sa::Inputs camera = inputs_for(*layout, nullptr);
     camera.config = sa::parse_config("version=1\ncamera_360=0\n");

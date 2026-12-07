@@ -161,6 +161,29 @@ pub fn chosen_pad(pads: &[PadIdentity<'_>], choice: Option<&PadChoice>) -> Optio
     active_pad(&ids)
 }
 
+/// Fork (split screen): whether `pad` is the controller `choice` names: the same model and, when the choice has a serial,
+/// the same unit.
+fn names(choice: &PadChoice, pad: &PadIdentity<'_>) -> bool {
+    pad.guid.eq_ignore_ascii_case(&choice.guid) && (choice.serial.is_empty() || pad.serial == choice.serial)
+}
+
+/// Fork (split screen): the pads of player 1 and player 2 (`controller` and `controller_2`). Player 1 reads its own
+/// choice as [`chosen_pad`] does; when that is not connected it takes controller 1 of the pads player 2 has not chosen,
+/// and player 2's own only when nothing else is connected. Player 2 reads its choice among the other pads, or else the
+/// first of them. The game applies the same rule (`native/pad_choice.cpp`); it also keeps a wheel out of player 2's.
+pub fn players(pads: &[PadIdentity<'_>], first: Option<&PadChoice>, second: Option<&PadChoice>) -> (Option<u32>, Option<u32>) {
+    let own = first.and_then(|choice| {
+        let rest: Vec<PadIdentity<'_>> = pads.iter().filter(|pad| pad.guid.eq_ignore_ascii_case(&choice.guid)).cloned().collect();
+        chosen_pad(&rest, Some(choice))
+    });
+    let player_one = own.or_else(|| {
+        let free: Vec<u32> = pads.iter().filter(|pad| !second.is_some_and(|choice| names(choice, pad))).map(|pad| pad.id).collect();
+        active_pad(&free).or_else(|| chosen_pad(pads, None))
+    });
+    let rest: Vec<PadIdentity<'_>> = pads.iter().filter(|pad| Some(pad.id) != player_one).cloned().collect();
+    (player_one, chosen_pad(&rest, second))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +208,29 @@ mod tests {
         let unplugged = PadChoice::parse("03000000d620000011a7000000000000").unwrap();
         assert_eq!(chosen_pad(&pads, Some(&unplugged)), Some(3), "the chosen model is unplugged: controller 1");
         assert_eq!(chosen_pad(&[], Some(&model)), None);
+    }
+
+    #[test]
+    fn players_one_and_two_read_their_own_pads() {
+        let pads = [
+            PadIdentity { id: 3, guid: XBOX, serial: "" },
+            PadIdentity { id: 7, guid: DUALSENSE, serial: "a0:ab:51:00:00:01" },
+            PadIdentity { id: 9, guid: DUALSENSE, serial: "a0:ab:51:00:00:02" },
+        ];
+        let xbox = PadChoice::parse(XBOX).unwrap();
+        let unit = |n: u8| PadChoice::parse(&format!("{DUALSENSE}/a0:ab:51:00:00:0{n}")).unwrap();
+        assert_eq!(players(&pads, None, None), (Some(3), Some(7)), "nothing chosen: controllers 1 and 2");
+        assert_eq!(players(&pads, Some(&unit(2)), Some(&xbox)), (Some(9), Some(3)));
+        assert_eq!(players(&pads, Some(&xbox), Some(&unit(2))), (Some(3), Some(9)), "player 2's unit, not the first of its model");
+        assert_eq!(players(&pads, Some(&xbox), None), (Some(3), Some(7)), "no choice for player 2: the first other pad");
+        let gone = PadChoice::parse("03000000d620000011a7000000000000").unwrap();
+        assert_eq!(players(&pads, Some(&gone), Some(&xbox)), (Some(7), Some(3)), "player 1's pad is unplugged: it leaves player 2's");
+        assert_eq!(players(&pads[..1], Some(&gone), Some(&xbox)), (Some(3), None), "a single pad is player 1's");
+        assert_eq!(players(&pads, Some(&unit(1)), Some(&unit(1))), (Some(7), Some(9)), "the same choice twice: two pads of it");
+        // Two identical pads without serials: the first connected is player 1, the other player 2.
+        let twins = [PadIdentity { id: 4, guid: XBOX, serial: "" }, PadIdentity { id: 2, guid: XBOX, serial: "" }];
+        assert_eq!(players(&twins, Some(&xbox), Some(&xbox)), (Some(2), Some(4)));
+        assert_eq!(players(&[], Some(&xbox), None), (None, None));
     }
 
     fn raw() -> RawPad {

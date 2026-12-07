@@ -593,6 +593,11 @@
       current: row.current,
       disabled: !!row.disabled,
       onChange: function (value) {
+        if (row.onChange) {
+          // A row drawn for another page (the Controls page's controller picker) that does not write a setting.
+          row.onChange(value);
+          return;
+        }
         if (row.id === "renderer" && value === "pcsx2") {
           chooseGsdx(ctx);
           return;

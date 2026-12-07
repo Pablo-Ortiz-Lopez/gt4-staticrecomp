@@ -346,7 +346,7 @@ Config parse_config(std::string_view text) {
       valid = value == "0" || value == "1";
     } else if (key == "present_mode") {
       valid = value == "fifo" || value == "mailbox" || value == "immediate";
-    } else if (key == "pad") {
+    } else if (key == "pad" || key == "pad2") {
       gt4::pad::PadChoice choice;  // TASK-148: the controller chosen in the launcher
       valid = gt4::pad::parse_pad_choice(value.c_str(), choice);
     } else if (key == "monitor") {
@@ -436,6 +436,7 @@ Environment config_environment(const Config &config) {  Environment out;
   if (const auto *value = get("monitor")) out.emplace_back("GT4_MONITOR", *value);
   if (const auto *value = get("output_size")) out.emplace_back("GT4_OUTPUT_SIZE", *value);
   if (const auto *value = get("pad")) out.emplace_back("GT4_PAD", *value);
+  if (const auto *value = get("pad2")) out.emplace_back("GT4_PAD2", *value);
   if (const auto *value = get("camera_360")) out.emplace_back("GT4_CAMERA_360", *value);
   if (const auto *value = get("fov_adjust")) out.emplace_back("GT4_FOV_ADJUST", *value);
   if (const auto *value = get("trigger_full_range")) out.emplace_back("GT4_TRIGGER_FULL_RANGE", *value);

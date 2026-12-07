@@ -517,10 +517,11 @@
   }
   if (query.get("pad") !== null || query.get("lt") !== null || query.get("lx") !== null || query.get("pads") !== null) {
     var devPads = [devPad(0)];
-    if (query.get("pads") === "2") {
-      var second = devPad(1);
-      second.id = "Controller (Gamepad for Xbox 360)";
-      devPads.push(second);
+    // ?pads=2 or 3 (fork, split screen: a third pad plays for nobody).
+    for (var extra = 1; extra < Math.min(Number(query.get("pads")) || 1, 3); extra++) {
+      var more = devPad(extra);
+      more.id = "Controller (Gamepad for Xbox 360)";
+      devPads.push(more);
     }
     root.GT4.devGamepads = function () { return devPads; };
   } else if (query.get("nopad") === "1") {
@@ -827,6 +828,11 @@
         return tableView();
       case "pad_status":
         return padStatusPayload();
+      case "pad_view":
+        mockView = args.id; // fork (split screen): the pad the Controls page shows
+        return null;
+      case "pad_assign":
+        return mockAssign(args.id, args.player);
       case "get_controls":
         return controlsView();
       case "capture_binding":
@@ -1032,10 +1038,51 @@
       mockController = pads[activeIndex].key;
       chosen = true;
     }
+    // Fork (split screen): ids, players (player 2: its stored index, else the first other pad) and the pad shown.
+    pads.forEach(function (pad, index) {
+      pad.id = 10 + index;
+      pad.player = index === activeIndex ? 1 : null;
+    });
+    var second = mockSecond !== null && mockSecond < pads.length && mockSecond !== activeIndex ? mockSecond
+      : pads.map(function (pad, index) { return index; }).filter(function (index) { return index !== activeIndex; })[0];
+    if (second !== undefined) {
+      pads[second].player = 2;
+    }
+    var viewIndex = pads.map(function (pad) { return pad.id; }).indexOf(mockView);
+    if (viewIndex >= 0 && pads.length) {
+      pads[activeIndex].active = false;
+      pads[viewIndex].active = true;
+      activeIndex = viewIndex;
+    }
     return { available: true, connected: summary.connected, name: summary.connected ? pads[activeIndex].name : "",
       kind: summary.connected ? pads[activeIndex].kind : "", player_index: summary.connected ? 0 : null, count: summary.count,
       error: "", pads: pads, unrecognized: query.get("unmapped") === "1" ? [{ name: "USB Gamepad (old)", guid: "03000000aaaa0000bbbb000000000000" }] : [],
-      choice: mockController, chosen: chosen };
+      choice: mockController, chosen: chosen, choice2: second === undefined ? "auto" : pads[second].key };
+  }
+  var mockView = null;
+  var mockSecond = null;
+  // Fork (split screen): like `controller::assign`: the other player's pad moves (a swap between players 1 and 2).
+  function mockAssign(id, player) {
+    var pads = padStatusPayload().pads;
+    var index = pads.map(function (pad) { return pad.id; }).indexOf(id);
+    if (index < 0) {
+      return Promise.reject(new Error("that controller is not connected"));
+    }
+    var seat = function (n) { return pads.map(function (pad) { return pad.player; }).indexOf(n); };
+    var one = seat(1);
+    var two = seat(2);
+    if (player === 1) {
+      mockController = pads[index].key;
+      mockSecond = pads[index].player === 2 ? one : two;
+    } else {
+      if (pads.length < 2) {
+        return Promise.reject(new Error("connect another controller for player 1 first"));
+      }
+      var first = pads[index].player === 1 ? (two >= 0 ? two : (index === 0 ? 1 : 0)) : one;
+      mockController = pads[first].key;
+      mockSecond = index;
+    }
+    return null;
   }
   var lastPadStatus = "";
   setInterval(function () {

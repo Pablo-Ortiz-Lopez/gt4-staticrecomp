@@ -30,6 +30,8 @@ replays_import
 replays_delete
 get_controls
 pad_status
+pad_view
+pad_assign
 capture_binding
 cancel_capture
 reset_binding

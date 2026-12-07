@@ -247,6 +247,8 @@ fn main() {
             webview_guard::ui_log,
             commands::get_controls,
             commands::pad_status,
+            commands::pad_view,
+            commands::pad_assign,
             commands::capture_binding,
             commands::cancel_capture,
             commands::reset_binding,

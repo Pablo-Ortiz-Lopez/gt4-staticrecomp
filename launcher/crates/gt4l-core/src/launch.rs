@@ -438,12 +438,22 @@ pub fn standalone_config_text(settings: &Settings, display: Option<&DisplayTarge
     if let Some(choice) = controller_environment(settings) {
         text.push_str(&format!("pad={choice}\n"));
     }
+    // Fork (split screen): player 2's controller, as GT4_PAD2.
+    if let Some(choice) = second_controller_environment(settings) {
+        text.push_str(&format!("pad2={choice}\n"));
+    }
     text
 }
 
 /// TASK-148: the `GT4_PAD` value of the chosen controller (`controller::PadChoice` text), `None` while none is stored.
 pub fn controller_environment(settings: &Settings) -> Option<String> {
     let value = settings.get("controller");
+    crate::controller::PadChoice::parse(value).map(|_| value.to_string())
+}
+
+/// Fork (split screen): the `GT4_PAD2` value of player 2's controller, `None` while it is automatic.
+pub fn second_controller_environment(settings: &Settings) -> Option<String> {
+    let value = settings.get("controller_2");
     crate::controller::PadChoice::parse(value).map(|_| value.to_string())
 }
 

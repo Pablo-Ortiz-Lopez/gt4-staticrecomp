@@ -637,6 +637,18 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 /* TASK-148: the controller the game reads. */
 .cx-pick-row { flex: none; margin-top: 10px; max-width: 620px; }
 .cx-pick-note { margin: 6px 0 0; color: var(--silver); font-size: 13px; }
+/* Fork (split screen): Player 1 / Player 2 for the controller shown, as radio buttons. */
+.cx-pick .row .ctl { width: min(420px, 72%); }
+.cx-seats .ctl.buttons { flex-wrap: nowrap; width: auto; }
+.cx-seat {
+  display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 14px; border: 1px solid var(--hair);
+  border-radius: 3px; background: transparent; color: var(--silver); font: 500 11px var(--label); letter-spacing: 0.12em;
+  text-transform: uppercase; white-space: nowrap; transition: background 150ms ease, border-color 150ms ease;
+}
+.cx-seat:not(:disabled):hover { background: rgba(255, 255, 255, 0.06); }
+.cx-seat.is-on { color: var(--white); border-color: rgba(255, 255, 255, 0.85); }
+.cx-seat.is-on .radio { border: 5px solid var(--paper); }
+.cx-seat:disabled { color: var(--faint); opacity: 0.6; }
 .cx-locked { flex: none; margin-top: 10px; padding: 10px 14px; border-left: 2px solid #e3b341; background: rgba(227, 179, 65, 0.08); color: var(--silver); font-size: 13px; }
 
 .cx-body {

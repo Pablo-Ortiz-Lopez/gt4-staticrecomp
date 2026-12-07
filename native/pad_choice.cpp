@@ -61,4 +61,25 @@ bool choose_pad(const std::vector<PadCandidate> &pads, const PadChoice *choice, 
   return true;
 }
 
+bool choose_pad(const std::vector<PadCandidate> &pads, const PadChoice *choice, const PadChoice *avoid,
+                std::uint32_t &instance) {
+  if (choice) {
+    std::vector<PadCandidate> own;
+    for (const PadCandidate &pad : pads)
+      if (lowercase(pad.guid) == choice->guid)
+        own.push_back(pad);
+    if (choose_pad(own, choice, instance))
+      return true;
+  }
+  if (avoid) {
+    std::vector<PadCandidate> free;
+    for (const PadCandidate &pad : pads)
+      if (!(lowercase(pad.guid) == avoid->guid && (avoid->serial.empty() || pad.serial == avoid->serial)))
+        free.push_back(pad);
+    if (choose_pad(free, nullptr, instance))
+      return true;
+  }
+  return choose_pad(pads, nullptr, instance);
+}
+
 } // namespace gt4::pad
