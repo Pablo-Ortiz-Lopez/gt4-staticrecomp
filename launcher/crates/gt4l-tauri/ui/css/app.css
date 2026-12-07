@@ -1169,13 +1169,13 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 .ra-unsupported-desc { font-size: 13px; color: var(--silver); line-height: 1.45; }
 
 /* Fork: save editor tab (js/pages/save-editor.js). */
-.ed-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
+.ed-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 28px; }
 .ed-body.is-locked { opacity: 0.6; }
 .is-busy .ed-body { pointer-events: none; opacity: 0.6; }
 .note.is-warning { color: #ff8a8a; }
 .ed-savebar { position: sticky; bottom: 0; z-index: 2; padding: 12px 0 4px; margin-top: 12px; background: linear-gradient(transparent, var(--carbon) 30%); }
 .ed-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-.ed-toolbar { display: flex; align-items: center; gap: 12px; margin: 6px 0 10px; }
+.ed-toolbar { display: flex; align-items: center; gap: 12px; margin: 10px 0 14px; }
 .ed-toolbar .ra-input { flex: 1; max-width: 420px; }
 .ed-list { display: flex; flex-direction: column; }
 .ed-category > .row .k { flex-wrap: wrap; }
@@ -1195,6 +1195,17 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 .ed-body .ra-form { max-width: 520px; }
 .ed-swatch { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); background: transparent; }
 .ed-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 16px; margin: 6px 0 14px; }
+/* Sections of a tab follow one another with air above their heading, as settings sections do. */
+.ed-body .section-head { margin: 40px 0 14px; }
+.ed-body > .section-head:first-child { margin-top: 8px; }
+.ed-actions + .note { margin-top: 12px; }
+.ed-body .row { min-height: 48px; padding: 6px 0; }
+.ed-body .section-head + .ed-toolbar, .ed-body .section-head + .ra-form, .ed-body .section-head + .ed-actions { margin-top: 16px; }
+/* The editor sits at the foot of the Saves tab: the list of saves takes the height of its rows (up to its usual most)
+   instead of filling the window, and the editor starts with the air of a settings section. */
+.content:has(.ed-section) .lib-list { height: auto; max-height: 470px; }
+.ed-section { margin-top: 48px; }
+.ed-section > .section-head + .note { margin: 12px 0 20px; }
 .ed-subhead { font: 500 11px var(--label); letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); margin: 14px 0 4px; }
 .ed-check-row { cursor: pointer; }
 .ed-check { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }

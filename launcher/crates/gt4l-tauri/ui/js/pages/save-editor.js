@@ -1,6 +1,6 @@
 /*
- * Fork: Save editor tab. Everything the GT4SaveEditor window does, on the active save of the shown game, in place (no
- * export/import by hand):
+ * Fork: the save editor, at the foot of the Saves tab (GT4.saveEditor.mount, called by library.js). It edits the active
+ * save of the shown game in place (no export/import by hand):
  *   save_editor_info({game})                    -> {game, game_name, available, locked, save: <the editor's view> | null}
  *   save_editor_apply({game, changes})          -> the same view, read again after the edit
  *   save_editor_export_region({game, target})   -> {folder, type...} | null (cancelled): a converted copy in a picked folder
@@ -86,7 +86,7 @@
 
   function draw(content, view) {
     GT4.ui.clear(content);
-    content.appendChild(h("h1", { text: GT4.t("tab.editor") }));
+    content.appendChild(h("h2", { class: "section-head", text: GT4.t("tab.editor") }));
     content.appendChild(h("p", { class: "note", text: GT4.t("editor.note", { game: view.game_name || "" }) }));
     if (!view.available) {
       content.appendChild(h("div", { class: "placeholder" }, [
@@ -777,14 +777,34 @@
     body.appendChild(status);
   }
 
-  GT4.tabPages.editor = function (content) {
-    content.appendChild(h("p", { class: "loading", text: GT4.t("editor.loading") }));
+  // The editor's own part of the Saves tab: `mount` draws it into `container`; `refresh` reads the active save again (the
+  // library calls it when another save becomes the active one).
+  var mounted = null;
+  function load(container) {
+    if (!container.firstChild) {
+      container.appendChild(h("p", { class: "loading", text: GT4.t("editor.loading") }));
+    }
     return call("save_editor_info", {}).then(function (view) {
-      draw(content, view);
+      if (mounted === container) {
+        draw(container, view);
+      }
     }, function (err) {
-      GT4.ui.clear(content);
-      content.appendChild(h("h1", { text: GT4.t("tab.editor") }));
-      content.appendChild(h("p", { class: "loading", text: GT4.errorText(err) }));
+      if (mounted === container) {
+        GT4.ui.clear(container);
+        container.appendChild(h("h2", { class: "section-head", text: GT4.t("tab.editor") }));
+        container.appendChild(h("p", { class: "loading", text: GT4.errorText(err) }));
+      }
     });
+  }
+  GT4.saveEditor = {
+    mount: function (container) {
+      mounted = container;
+      return load(container);
+    },
+    refresh: function () {
+      if (mounted && document.body.contains(mounted)) {
+        load(mounted);
+      }
+    }
   };
 })(window);
