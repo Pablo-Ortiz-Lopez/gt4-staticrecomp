@@ -2094,3 +2094,52 @@ pub fn ra_set_options_with_custom(
     state.ra_revision = state.ra_revision.wrapping_add(1);
     Ok(build_ra_status_view(&cfg, None, state.selected))
 }
+
+/// `GT4Recomp.exe --play [gt4|spec2]` (Moonlight/Sunshine and shortcuts): Play without the window. The same steps as the
+/// Play button (checks, direct-start files, runtime card, gt4-gs session), then waits for the game to close and harvests
+/// the card, so a streaming host sees the session end when the launcher exits. The game selected in the launcher when
+/// none is given.
+pub fn play_headless(shared: &Shared, game_id: Option<&str>) -> Result<(), String> {
+    if let Some(game_id) = game_id {
+        let game = games::by_id(game_id).ok_or_else(|| format!("{game_id} is not a game of this launcher."))?;
+        lock(shared).selected = game;
+    }
+    let language = state::language_of(&lock(shared));
+    if let Some(problem) = gt4l_platform::system::processor_problem(language) {
+        return Err(problem);
+    }
+    let PlayInputs { game, dirs, disc, elf, executable, settings, pcsx2, display, extra, graphics_notice, .. } =
+        prepare_play(shared, &program_directory())?;
+    if let Some(note) = &graphics_notice {
+        state::log_warn(&dirs, note);
+    }
+    lock(shared).write_standalone_files(&settings);
+    let card = dirs.runtime_card();
+    saves::prepare_card(lock(shared).library_of(game), &card, language)?;
+    let (textures, textures_note) = lock(shared).texture_location();
+    if let Some(note) = &textures_note {
+        state::log_warn(&dirs, note);
+    }
+    if !textures.custom {
+        paths::ensure_texture_folders(&textures.folder).map_err(|error| format!("texture folder: {error}"))?;
+    }
+    let running = game::start(&dirs, &executable, &elf, &disc, &settings, pcsx2.as_ref(), display.as_ref(), &textures, &extra)?;
+    {
+        let mut state = lock(shared);
+        state.game_child = Some(running.child.clone());
+        state.config.selected_game = games::after_play(game);
+        state.save_config();
+        state.write_standalone_files(&settings);
+    }
+    state::log(&dirs, &format!("game started without the window ({}), session {}", game.id, running.session_dir.display()));
+    let outcome = game::wait_for_exit(&running);
+    match saves::harvest_card(lock(shared).library_of(game), &card) {
+        Ok(report) => state::log(&dirs, &format!("card harvested: {report:?}")),
+        Err(error) => state::log_error(&dirs, &format!("card not harvested: {error}")),
+    }
+    let log_path = running.log_path.clone();
+    drop(running);
+    lock(shared).game_child = None;
+    state::log(&dirs, &format!("game ended: {outcome:?} (log {})", log_path.display()));
+    Ok(())
+}

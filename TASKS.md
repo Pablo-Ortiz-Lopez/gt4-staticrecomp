@@ -3447,3 +3447,10 @@ separate program, never linked). The edit runs on a copy and is swapped in only 
 runtime card is harvested first and parked after, so the next Play starts from the edited save. Open: how the editor
 is packaged (about 140 MB self-contained). Checks: `cargo test -p gt4saves` (edit rules), `tests/edit_real.rs` (with a
 real library copy); in game, edited credits show after Play.
+## Contributed from a fork: `--play` starts a game without the launcher window (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. `GT4Recomp.exe --play [gt4|spec2]` runs the Play button's steps (checks, direct-start files,
+runtime card, gt4-gs session) without opening the window, waits for the game to close, harvests the card and exits.
+For streaming hosts (Sunshine/Moonlight see the session end when the launcher exits) and desktop shortcuts. Without a
+game name it plays the game selected in the launcher; an error is shown in a message box and logged. Checks: the
+argument parsing test in `main.rs`; by hand, a Sunshine app with `--play spec2` streams and ends with the game.
