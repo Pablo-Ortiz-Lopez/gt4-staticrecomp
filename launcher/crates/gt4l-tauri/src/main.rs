@@ -248,6 +248,7 @@ fn main() {
             commands::asset_discs_remove,
             commands::asset_discs_convert,
             commands::asset_discs_choose_ffmpeg,
+            commands::asset_discs_download_ffmpeg,
             webview_guard::ui_ready,
             webview_guard::ui_log,
             commands::get_controls,

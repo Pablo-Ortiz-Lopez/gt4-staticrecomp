@@ -1101,8 +1101,29 @@ fn asset_discs_view(config: &Path, converted: &Path) -> Value {
             Err(reason) => json!({ "path": path.display().to_string(), "ok": false, "reason": reason }),
         })
         .collect();
-    let ffmpeg = gt4l_disc::pal_movies::find_ffmpeg(config).map(|path| path.display().to_string());
-    json!({ "discs": discs, "ffmpeg": ffmpeg })
+    let ffmpeg = gt4l_disc::pal_movies::find_ffmpeg(config, &ffmpeg_tools(converted)).map(|path| path.display().to_string());
+    json!({ "discs": discs, "ffmpeg": ffmpeg, "ffmpeg_download_bytes": gt4l_disc::pal_movies::FFMPEG_BYTES })
+}
+
+/// Fork: where a downloaded ffmpeg is kept: `<data>\tools\ffmpeg`, from the converted movies folder
+/// (`<data>\games\spec2\converted-movies`).
+fn ffmpeg_tools(converted: &Path) -> PathBuf {
+    converted.ancestors().nth(3).unwrap_or(converted).join("tools").join("ffmpeg")
+}
+
+/// Fork: downloads the pinned ffmpeg build (`gt4l_disc::pal_movies::download_ffmpeg`, SHA-256 checked) when the player
+/// asks; the answer is the new list.
+#[tauri::command]
+pub async fn asset_discs_download_ffmpeg(shared: State<'_, Shared>) -> Result<Value, String> {
+    let (config, converted) = asset_folders(&shared);
+    let dirs = lock(&shared).game_dirs(&games::SPEC2);
+    tauri::async_runtime::spawn_blocking(move || {
+        let program = gt4l_disc::pal_movies::download_ffmpeg(&ffmpeg_tools(&converted))?;
+        state::log(&dirs, &format!("course movies: ffmpeg downloaded ({})", program.display()));
+        Ok(asset_discs_view(&config, &converted))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Fork: the folders the asset disc commands use: the configuration folder and the converted movies folder.
@@ -1160,7 +1181,7 @@ pub async fn asset_discs_convert(path: String, app: AppHandle, shared: State<'_,
     let dirs = lock(&shared).game_dirs(&games::SPEC2);
     tauri::async_runtime::spawn_blocking(move || {
         let language = state::current_language();
-        let ffmpeg = gt4l_disc::pal_movies::find_ffmpeg(&config).ok_or_else(|| messages::text("games.ffmpeg_missing", language))?;
+        let ffmpeg = gt4l_disc::pal_movies::find_ffmpeg(&config, &ffmpeg_tools(&converted)).ok_or_else(|| messages::text("games.ffmpeg_missing", language))?;
         let image = PathBuf::from(&path);
         let folder = gt4l_disc::pal_movies::folder_for(&converted, &image);
         let result = gt4l_disc::pal_movies::convert(&image, &ffmpeg, &folder, |done, total| {

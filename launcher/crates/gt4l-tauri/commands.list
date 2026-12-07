@@ -33,6 +33,7 @@ asset_discs_add
 asset_discs_remove
 asset_discs_convert
 asset_discs_choose_ffmpeg
+asset_discs_download_ffmpeg
 get_controls
 pad_status
 capture_binding

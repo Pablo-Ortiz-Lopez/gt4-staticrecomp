@@ -4,6 +4,10 @@
 //! like the disc's movies (`pss`). The converted movies go to a folder, one `<course>.pss` per course, which
 //! `spec2_movies` reads as a source. The disc image is only read.
 //!
+//! ffmpeg is found as [`find_ffmpeg`] says. Like the PCSX2 GS (decision 0070), it is a GPL program the launcher never
+//! bundles: when the player asks, [`download_ffmpeg`] fetches one pinned build (gyan.dev's essentials build, published on
+//! GitHub by GyanD/codexffmpeg), checks its SHA-256 and keeps only `ffmpeg.exe`, in the launcher's tools folder.
+//!
 //! The encode is a constant rate of 9 Mbit/s (the rate of the disc's movies), closed groups of 18 pictures with two
 //! B pictures: with a variable rate the PS2's picture decoder shows black or stalls (**Confirmed** with the PAL intro).
 
@@ -101,6 +105,50 @@ pub fn convert(image: &Path, ffmpeg: &Path, folder: &Path, mut progress: impl Fn
 /// The file that keeps the ffmpeg the player chose, next to `settings.toml`.
 const CHOSEN_FFMPEG: &str = "ffmpeg-path.txt";
 
+/// The ffmpeg build [`download_ffmpeg`] fetches: a release with a version tag (never replaced), its size and SHA-256 as
+/// GitHub lists them.
+pub const FFMPEG_URL: &str = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
+pub const FFMPEG_SHA256: &str = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
+pub const FFMPEG_BYTES: u64 = 119_467_219;
+/// The program inside the archive.
+const FFMPEG_ENTRY: &str = "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe";
+
+/// Where a downloaded ffmpeg is kept: `<tools>/ffmpeg.exe`.
+pub fn downloaded_ffmpeg(tools: &Path) -> PathBuf {
+    tools.join("ffmpeg.exe")
+}
+
+/// Downloads the pinned ffmpeg build into `tools` and keeps only `ffmpeg.exe` (see the module comment). The archive is
+/// refused unless its SHA-256 is the pinned one; it is deleted afterwards. The program is written under a temporary name
+/// and renamed when whole.
+pub fn download_ffmpeg(tools: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(tools).map_err(|error| format!("{}: {error}", tools.display()))?;
+    let archive = tools.join("ffmpeg-download.zip");
+    let result = (|| {
+        let sha256 = gt4l_core::releases::download_to_file(FFMPEG_URL, &archive, FFMPEG_BYTES + 1024 * 1024)?;
+        if sha256 != FFMPEG_SHA256 {
+            return Err("the ffmpeg download does not match its SHA-256 (corrupt or changed download)".to_string());
+        }
+        extract_ffmpeg(&archive, tools)
+    })();
+    let _ = fs::remove_file(&archive);
+    result
+}
+
+/// Takes `ffmpeg.exe` out of the archive into `tools`.
+fn extract_ffmpeg(archive: &Path, tools: &Path) -> Result<PathBuf, String> {
+    let file = fs::File::open(archive).map_err(|error| error.to_string())?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|error| format!("the ffmpeg archive: {error}"))?;
+    let mut entry = zip.by_name(FFMPEG_ENTRY).map_err(|_| format!("the ffmpeg archive has no {FFMPEG_ENTRY}"))?;
+    let target = downloaded_ffmpeg(tools);
+    let partial = tools.join("ffmpeg.exe.part");
+    let mut out = fs::File::create(&partial).map_err(|error| error.to_string())?;
+    std::io::copy(&mut entry, &mut out).map_err(|error| error.to_string())?;
+    drop(out);
+    fs::rename(&partial, &target).map_err(|error| error.to_string())?;
+    Ok(target)
+}
+
 /// Whether `path` runs as ffmpeg (`-version` answers "ffmpeg version ...").
 pub fn is_ffmpeg(path: &Path) -> bool {
     Command::new(path)
@@ -112,11 +160,15 @@ pub fn is_ffmpeg(path: &Path) -> bool {
 }
 
 /// The ffmpeg to convert with: the one the player chose (kept in `ffmpeg-path.txt` in `config`) while it is still
-/// there, else an `ffmpeg.exe` (`ffmpeg` off Windows) in a folder of `PATH`. None when there is none.
-pub fn find_ffmpeg(config: &Path) -> Option<PathBuf> {
+/// there, else the one downloaded into `tools`, else an `ffmpeg.exe` (`ffmpeg` off Windows) in a folder of `PATH`. None
+/// when there is none.
+pub fn find_ffmpeg(config: &Path, tools: &Path) -> Option<PathBuf> {
     let chosen = fs::read_to_string(config.join(CHOSEN_FFMPEG)).ok().map(|text| PathBuf::from(text.trim()));
     if let Some(chosen) = chosen.filter(|path| path.is_file()) {
         return Some(chosen);
+    }
+    if downloaded_ffmpeg(tools).is_file() {
+        return Some(downloaded_ffmpeg(tools));
     }
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     std::env::var_os("PATH")
@@ -164,9 +216,40 @@ mod tests {
         fs::write(folder.join("tsukuba.pss.part"), b"x").unwrap();
         assert_eq!(converted_count(&folder), 1);
         fs::write(folder.join(CHOSEN_FFMPEG), folder.join("no-such-ffmpeg.exe").display().to_string()).unwrap();
-        assert_ne!(find_ffmpeg(&folder), Some(folder.join("no-such-ffmpeg.exe")));
+        assert_ne!(find_ffmpeg(&folder, &folder.join("tools")), Some(folder.join("no-such-ffmpeg.exe")));
+        fs::create_dir_all(folder.join("tools")).unwrap();
+        fs::write(downloaded_ffmpeg(&folder.join("tools")), b"x").unwrap();
+        assert_eq!(find_ffmpeg(&folder, &folder.join("tools")), Some(downloaded_ffmpeg(&folder.join("tools"))), "the downloaded one before PATH");
         assert!(choose_ffmpeg(&folder, &folder.join("fisco.pss")).is_err(), "a file that is not ffmpeg is refused");
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_archive_gives_only_ffmpeg_exe() {
+        use std::io::Write;
+        let folder = std::env::temp_dir().join(format!("gt4l-ffmpeg-zip-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        let archive = folder.join("a.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("ffmpeg-9.1-essentials_build/bin/ffprobe.exe", options).unwrap();
+        zip.write_all(b"probe").unwrap();
+        zip.start_file(FFMPEG_ENTRY, options).unwrap();
+        zip.write_all(b"the program").unwrap();
+        zip.finish().unwrap();
+        let program = extract_ffmpeg(&archive, &folder).unwrap();
+        assert_eq!(fs::read(&program).unwrap(), b"the program");
+        assert!(!folder.join("ffprobe.exe").exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_pinned_build_is_a_versioned_release() {
+        assert!(FFMPEG_URL.starts_with("https://github.com/GyanD/codexffmpeg/releases/download/9.1/"));
+        assert_eq!(FFMPEG_SHA256.len(), 64);
+        assert!(FFMPEG_URL.ends_with("/ffmpeg-9.1-essentials_build.zip"));
+        assert!(FFMPEG_ENTRY.starts_with("ffmpeg-9.1-essentials_build/"), "the program is in the archive's own folder");
     }
 
     #[test]
