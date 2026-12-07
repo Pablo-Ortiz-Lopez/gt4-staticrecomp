@@ -3462,3 +3462,10 @@ the flag the capsule is the slice200 one), and the game window reads a second co
 nor the wheel's (`GT4_SECOND_PAD=0` leaves port 2 empty). Player 1 always comes first; the keyboard stays player 1's.
 Checks: `test_memcard_flush.py` (the overlay adds only `set_connected()` and reverses exactly); in game (2026-12-06), two
 virtual pads each drive their own car in a 2-player race at 60 FPS.
+## Contributed from a fork: disc overlays (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. docs/fork/DISC-OVERLAY.md. Byte ranges laid over the player's disc as the game reads it, and
+data of another of the player's discs added after its end, without writing or copying any image (`native/disc_overlay.*`,
+laid in `open_window` before the runtime boots). One overlay per feature (`GT4_DISC_OVERLAY*`); each record and source is
+checked against the player's disc, and anything that does not match leaves the disc as it is. Used by the Spec II LAN
+menus and the Spec II course movies. Checks: CTest `native_disc_overlay`.
