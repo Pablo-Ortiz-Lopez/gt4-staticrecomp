@@ -3,7 +3,7 @@
 Spec II's Course Select shows a still picture where GT4 plays a short movie of each course: the game asks for
 `mpeg/main/<course code>.pss` as GT4 does, but the Spec II disc carries only five of those movies. Gran Turismo 4 keeps
 one movie per course in the `GT4.VOL` of its second layer; Tourist Trophy keeps the courses it shares with GT4 as
-`tt_<course>.pss`. Spec II is NTSC, so only NTSC movies play (see below).
+`tt_<course>.pss`. Spec II is NTSC, so only NTSC movies play; a PAL disc's are converted first (see below).
 
 ## Asset discs
 
@@ -34,15 +34,37 @@ Sarthe, the Test Course lengths, `r_` reversed layouts).
 Only movies in Spec II's own picture size (640x448, NTSC at 29.97 fps) are used. A PAL disc's course movies are
 640x512 at 25 fps, and Spec II's movie player stops the game on them (**Confirmed**: with GT4 PAL as the source the game
 halted on entering World Circuits, "missing code at 0x803F3F3E"); they are counted apart, shown on the Games tab as not
-usable yet, and left out. Using them needs a conversion to NTSC first. With the Spec II 1.10 images (112 courses),
-measured:
+usable until converted, and left out.
+
+## Converting a PAL disc's movies
+
+**Convert for Spec II**, on an asset disc with PAL movies, re-encodes them to Spec II's format with ffmpeg and keeps
+them in `<data>\games\spec2\converted-movies\<image name>\<course>.pss`; Play then reads that folder right after its
+disc (`launcher/crates/gt4l-disc/src/pal_movies.rs`, `pss.rs`).
+
+- ffmpeg is a separate free program the launcher runs as its own process and never includes: the one chosen with
+  **Choose ffmpeg…** (kept in `ffmpeg-path.txt` next to `settings.toml`), else an `ffmpeg.exe` on `PATH`. Without one
+  the button is off and the section says why.
+- Each movie's video is taken out of its `.pss`, re-encoded to 640x448 at 29.97 fps (lanczos scaling) at a constant
+  9 Mbit/s with closed groups of 18 pictures and two B pictures (with a variable rate the PS2's picture decoder shows
+  black or stalls: **Confirmed** with the PAL intro), the repeated sequence headers ffmpeg writes are dropped and the
+  display extension says NTSC, and it is laid out as the disc's movies are (16 KiB packs of four 4 KiB packets, the
+  first picture's time kept). The course movies have no sound.
+- A movie is written under a temporary name and renamed when whole; one already converted is kept. Measured: Tourist
+  Trophy's 37 movies in 23 s (875 MB), GT4 PAL's 57 in about 35 s.
+- **Confirmed** in game (Spec II 1.10, input replay): with only Tourist Trophy's converted movies as the source, World
+  Circuits plays the Fuji Speedway 90's movie without a stop.
+
+With the Spec II 1.10 images (112 courses), measured:
 
 | Sources | Courses with a movie | Movies read | Left out (PAL) |
 |---|---|---|---|
 | GT4 NTSC | 102 | 59 (about 1.6 GB, never copied) | 0 |
 | GT4 PAL | 6 | 1 | 57 |
+| GT4 PAL, then its converted movies | 96 | 53 | 57 |
 | GT4 PAL, then GT4 NTSC | 102 | 59 | 57 |
 | Tourist Trophy (PAL) | 0 | 0 | 36 |
+| Tourist Trophy, converted | 58 | 36 | 0 |
 
 Confirmed in game (Spec II 1.10, GT4 NTSC as source): World Circuits plays the movies of Tsukuba Wet and Fuji Speedway
 90's in the course preview.
@@ -51,5 +73,6 @@ The overlay is made again when any image changes (`course-movies.key` next to it
 usable source Play goes on without the movies and the log says why.
 
 Code: `launcher/crates/gt4l-disc/src/spec2_movies.rs` (catalogue format in its header comment). Checks: unit tests of
-the page reader and writer, the index lookup, the catalogue rebuild and the asset disc list; `tests/spec2_movies_real.rs`
+the page reader and writer, the index lookup, the catalogue rebuild, the asset disc list, the movie layout (a
+converted movie reads back to the same picture stream in 16 KiB packs) and the ffmpeg settings; `tests/spec2_movies_real.rs`
 (ignored) makes the overlay from real images given in `GT4_SPEC2_ISO` and `GT4_MOVIE_SOURCES`.

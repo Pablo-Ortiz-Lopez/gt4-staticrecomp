@@ -387,28 +387,46 @@ fn picture_size(file: &mut File, offset: u64) -> Option<(u16, u16)> {
 struct Extent {
     offset: u64,
     length: u64,
-    source: usize,
+    /// (source disc, file of that disc).
+    source: (usize, usize),
     source_offset: u64,
 }
 
-/// A disc the movies are read from: Gran Turismo 4 (NTSC or PAL; the movies are in the `GT4.VOL` of its second layer)
-/// or Tourist Trophy (one layer; its course movies are named `tt_<course>`). `movies` maps a course name to its record.
-struct SourceDisc {
-    path: PathBuf,
-    file: File,
-    size: u64,
-    data_start: u64,
-    movies: BTreeMap<String, Vec<u8>>,
-    /// Course movies left out because Spec II cannot play them (another picture size: the PAL discs' 640x512 at 25 fps).
-    other_format: usize,
+/// A movie in a source: which of its files, where, its size and the modification time its record carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MovieRef {
+    pub(crate) file: usize,
+    pub(crate) offset: u64,
+    pub(crate) size: u32,
+    pub(crate) modified: u32,
+}
+
+pub(crate) struct SourceFile {
+    pub(crate) path: PathBuf,
+    pub(crate) file: File,
+    pub(crate) size: u64,
+}
+
+/// A source of course movies: a disc image (Gran Turismo 4, whose movies are in the `GT4.VOL` of its second layer, or
+/// Tourist Trophy, one layer, movies named `tt_<course>`), or a folder of converted movies (`<course>.pss`, made by
+/// `pal_movies` from a PAL disc). `movies` maps a course name to a movie Spec II can play; `other` to one it cannot (a
+/// PAL disc's 640x512 at 25 fps), kept for the conversion.
+pub(crate) struct SourceDisc {
+    pub(crate) path: PathBuf,
+    pub(crate) files: Vec<SourceFile>,
+    pub(crate) movies: BTreeMap<String, MovieRef>,
+    pub(crate) other: BTreeMap<String, MovieRef>,
 }
 
 impl SourceDisc {
-    fn open(path: &Path) -> Result<SourceDisc, String> {
+    pub(crate) fn open(path: &Path) -> Result<SourceDisc, String> {
+        if path.is_dir() {
+            return SourceDisc::open_folder(path);
+        }
         let mut file = File::open(path).map_err(|error| error.to_string())?;
         let size = file.metadata().map_err(|error| error.to_string())?.len();
         let pvd = read_at(&mut file, 16 * SECTOR, PAGE)?;
-        if &pvd[..6] != b"CD001" {
+        if &pvd[..6] != b"\x01CD001" {
             return Err("not a disc image".into());
         }
         let volume = String::from_utf8_lossy(&pvd[40..72]).trim().to_string();
@@ -416,7 +434,7 @@ impl SourceDisc {
         // A second layer's volume descriptor is in the 64 sectors after those the first one counts, as the runtime
         // finds it; the layer starts 16 sectors before it.
         let layer1 = (layer0..layer0 + 64)
-            .find(|sector| read_at(&mut file, sector * SECTOR, 6).is_ok_and(|bytes| bytes == b"CD001"))
+            .find(|sector| read_at(&mut file, sector * SECTOR, 6).is_ok_and(|bytes| bytes == b"\x01CD001"))
             .map(|sector| sector - 16);
         let (start, prefix) = match (volume.as_str(), layer1) {
             ("TOURISTTROPHY", _) => (0, "tt_"),
@@ -425,22 +443,51 @@ impl SourceDisc {
         };
         let catalogue = find_catalogue(&mut file, start * SECTOR, 1 << 30)?;
         let data_start = catalogue.data_start();
-        let mut movies = BTreeMap::new();
-        let mut other_format = 0;
+        let (mut movies, mut other) = (BTreeMap::new(), BTreeMap::new());
         for (key, meta, _) in records(&catalogue.pages)? {
             if key.len() > 8 && key.ends_with(b".pss") && meta.first() == Some(&1) {
                 let name = String::from_utf8_lossy(&key[4..key.len() - 4]).into_owned();
                 if let Some(course) = name.strip_prefix(prefix) {
-                    let (page, _, _) = file_fields(&meta)?;
-                    if picture_size(&mut file, data_start + u64::from(page) * SECTOR) == Some(SPEC2_PICTURE) {
-                        movies.insert(course.to_string(), meta);
+                    let (page, modified, size) = file_fields(&meta)?;
+                    let movie = MovieRef { file: 0, offset: data_start + u64::from(page) * SECTOR, size, modified };
+                    if picture_size(&mut file, movie.offset) == Some(SPEC2_PICTURE) {
+                        movies.insert(course.to_string(), movie);
                     } else {
-                        other_format += 1;
+                        other.insert(course.to_string(), movie);
                     }
                 }
             }
         }
-        Ok(SourceDisc { path: path.to_path_buf(), file, size, data_start, movies, other_format })
+        Ok(SourceDisc { path: path.to_path_buf(), files: vec![SourceFile { path: path.to_path_buf(), file, size }], movies, other })
+    }
+
+    /// A folder of converted movies: every `<course>.pss` in it, each its own file.
+    fn open_folder(path: &Path) -> Result<SourceDisc, String> {
+        let mut names: Vec<PathBuf> = fs::read_dir(path)
+            .map_err(|error| error.to_string())?
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .filter(|file| file.extension().and_then(|e| e.to_str()) == Some("pss"))
+            .collect();
+        names.sort();
+        let mut disc = SourceDisc { path: path.to_path_buf(), files: Vec::new(), movies: BTreeMap::new(), other: BTreeMap::new() };
+        for name in names {
+            let course = name.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+            let mut file = File::open(&name).map_err(|error| error.to_string())?;
+            let size = file.metadata().map_err(|error| error.to_string())?.len();
+            let Ok(size32) = u32::try_from(size) else { continue };
+            let movie = MovieRef { file: disc.files.len(), offset: 0, size: size32, modified: 0 };
+            let fits = picture_size(&mut file, 0) == Some(SPEC2_PICTURE);
+            disc.files.push(SourceFile { path: name, file, size });
+            if fits {
+                disc.movies.insert(course, movie);
+            } else {
+                disc.other.insert(course, movie);
+            }
+        }
+        if disc.files.is_empty() {
+            return Err("no converted movies in this folder".into());
+        }
+        Ok(disc)
     }
 }
 
@@ -527,7 +574,7 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
     }
     if wanted.is_empty() {
         let why = if refused.is_empty() { String::new() } else { format!(" ({})", refused.join("; ")) };
-        let pal = opened.iter().map(|disc| disc.other_format).sum::<usize>();
+        let pal = opened.iter().map(|disc| disc.other.len()).sum::<usize>();
         let pal = if pal > 0 { format!("; {pal} movies are in another picture size (PAL) that Spec II cannot play") } else { String::new() };
         return Err(format!("none of the discs given has a course movie Spec II can play{pal}{why}"));
     }
@@ -540,13 +587,12 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
     for movie in &used {
         let (index, name) = movie;
         let disc = &mut opened[*index];
-        let (page, modified, size) = file_fields(&disc.movies[name])?;
-        let source_offset = disc.data_start + u64::from(page) * SECTOR;
-        if read_at(&mut disc.file, source_offset, 4)? != MPEG_PACK {
+        let MovieRef { file, offset: source_offset, size, modified } = disc.movies[name];
+        if read_at(&mut disc.files[file].file, source_offset, 4)? != MPEG_PACK {
             return Err(format!("{}: the movie {name} does not start as a movie", disc.path.display()));
         }
         let data_page = u32::try_from((cursor - data_start) / SECTOR).map_err(|_| "the movies lie too far for the catalogue")?;
-        extents.push(Extent { offset: cursor, length: u64::from(size), source: *index, source_offset });
+        extents.push(Extent { offset: cursor, length: u64::from(size), source: (*index, file), source_offset });
         placed.insert(*movie, (data_page, modified, size));
         cursor += u64::from(size).div_ceil(SECTOR) * SECTOR;
     }
@@ -688,7 +734,7 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
     }
 
     // The overlay file: only the sources a movie is read from, numbered in that order.
-    let used_sources: Vec<usize> = extents.iter().map(|extent| extent.source).collect::<BTreeSet<_>>().into_iter().collect();
+    let used_sources: Vec<(usize, usize)> = extents.iter().map(|extent| extent.source).collect::<BTreeSet<_>>().into_iter().collect();
     let original = read_at(&mut image, catalogue.at, stored.len())?;
     let mut out = b"GT4DOVL2".to_vec();
     out.extend_from_slice(&disc_size.to_le_bytes());
@@ -698,20 +744,22 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
     out.extend_from_slice(&fnv1a64(&original).to_le_bytes());
     out.extend_from_slice(&stored);
     out.extend_from_slice(&(used_sources.len() as u32).to_le_bytes());
-    for index in &used_sources {
-        let disc = &mut opened[*index];
-        let path = disc.path.to_str().ok_or("a disc image path is not valid text")?.to_string();
-        let check_range = read_at(&mut disc.file, 16 * SECTOR, PAGE)?;
+    for (disc, file) in &used_sources {
+        let source = &mut opened[*disc].files[*file];
+        let path = source.path.to_str().ok_or("a source path is not valid text")?.to_string();
+        // The checked range: a disc image's first volume descriptor sector, a converted movie's first bytes.
+        let (check_offset, check_length) = if source.size > 17 * SECTOR { (16 * SECTOR, PAGE) } else { (0, PAGE.min(source.size as usize)) };
+        let check_range = read_at(&mut source.file, check_offset, check_length)?;
         out.extend_from_slice(&(path.len() as u16).to_le_bytes());
         out.extend_from_slice(path.as_bytes());
-        out.extend_from_slice(&disc.size.to_le_bytes());
-        out.extend_from_slice(&(16 * SECTOR).to_le_bytes());
-        out.extend_from_slice(&(PAGE as u32).to_le_bytes());
+        out.extend_from_slice(&source.size.to_le_bytes());
+        out.extend_from_slice(&check_offset.to_le_bytes());
+        out.extend_from_slice(&(check_length as u32).to_le_bytes());
         out.extend_from_slice(&fnv1a64(&check_range).to_le_bytes());
     }
     out.extend_from_slice(&(extents.len() as u32).to_le_bytes());
     for extent in &extents {
-        let source = used_sources.iter().position(|index| *index == extent.source).unwrap_or_default() as u32;
+        let source = used_sources.iter().position(|used| *used == extent.source).unwrap_or_default() as u32;
         out.extend_from_slice(&extent.offset.to_le_bytes());
         out.extend_from_slice(&extent.length.to_le_bytes());
         out.extend_from_slice(&source.to_le_bytes());
@@ -723,7 +771,7 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
         movies: extents.len(),
         movie_bytes: extents.iter().map(|extent| extent.length).sum(),
         from_each: opened.iter().enumerate().map(|(index, _)| wanted.values().filter(|(i, _)| *i == index).count()).collect(),
-        other_format: opened.iter().map(|disc| disc.other_format).sum(),
+        other_format: opened.iter().map(|disc| disc.other.len()).sum(),
         refused,
     };
     Ok((out, summary))
@@ -732,7 +780,7 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
 /// The course movies of a source disc (Gran Turismo 4 or Tourist Trophy): (those Spec II can play, those in another
 /// picture size, as on the PAL discs); an error when the disc is neither.
 pub fn course_movie_count(path: &Path) -> Result<(usize, usize), String> {
-    SourceDisc::open(path).map(|disc| (disc.movies.len(), disc.other_format))
+    SourceDisc::open(path).map(|disc| (disc.movies.len(), disc.other.len()))
 }
 
 /// What the overlay is made from: each image's path, size and modification time.

@@ -3445,6 +3445,8 @@ menus and the Spec II course movies. Checks: CTest `native_disc_overlay`.
 default) gives Spec II's Course Select the course movies of the player's Gran Turismo 4 and of the asset discs
 (Settings > Games: Gran Turismo 4 of any region or Tourist Trophy, linked for assets only, not playable): a disc overlay
 adds the movies after the end of the Spec II image, read from those images, and rewrites Spec II's `GT4.VOL` catalogue so `mpeg/main`
-lists them (`gt4l_disc::spec2_movies`). No image is written or copied. Checks: unit tests of the catalogue pages, index
-and rebuild, the asset disc list; an ignored test on real
-images. Confirmed in game with GT4 NTSC as source.
+lists them (`gt4l_disc::spec2_movies`). No image is written or copied. A PAL disc's movies (640x512 at 25 fps, which
+stop Spec II's player) are left out until converted: "Convert for Spec II" re-encodes them with an ffmpeg the player has
+(never bundled; `gt4l_disc::pal_movies`, `pss`). Checks: unit tests of the catalogue pages, index and rebuild, the asset
+disc list, the movie layout; an ignored test on real images. Confirmed in game with GT4 NTSC and with converted Tourist
+Trophy movies as source.

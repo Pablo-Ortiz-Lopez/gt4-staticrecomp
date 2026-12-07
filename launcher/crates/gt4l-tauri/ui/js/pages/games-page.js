@@ -108,13 +108,58 @@
     content.appendChild(list);
 
     // Fork: asset discs. Images the launcher only reads assets from (the course movies of Spec II); not playable, never
-    // set up as a game. Commands: asset_discs_list, asset_discs_add (the picker), asset_discs_remove.
+    // set up as a game. Commands: asset_discs_list, asset_discs_add (the picker), asset_discs_remove,
+    // asset_discs_convert (a PAL disc's movies, with ffmpeg; progress in asset-convert-progress) and
+    // asset_discs_choose_ffmpeg.
     var assets = h("div", { class: "games-list asset-discs" });
+    var ffmpegFound = null;
+    var converting = {};
+    GT4.games.assetProgress = function (payload) {
+      var button = converting[payload.path];
+      if (button) {
+        button.textContent = GT4.t("games.asset_converting", { done: payload.done, total: payload.total });
+      }
+    };
+    if (!GT4.games.assetProgressListening) {
+      GT4.games.assetProgressListening = true;
+      GT4.backend.listen("asset-convert-progress", function (payload) {
+        if (GT4.games.assetProgress) {
+          GT4.games.assetProgress(payload);
+        }
+      });
+    }
+    function convertButton(disc) {
+      var button = h("button", {
+        class: "btn small", type: "button",
+        on: {
+          click: function () {
+            if (converting[disc.path]) {
+              return;
+            }
+            converting[disc.path] = button;
+            button.disabled = true;
+            button.textContent = GT4.t("games.asset_converting", { done: 0, total: disc.other_format_movies });
+            GT4.backend.call("asset_discs_convert", { path: disc.path }).then(function (view) {
+              delete converting[disc.path];
+              GT4.ui.toast(GT4.t("games.asset_convert_done"));
+              paintAssets(view);
+            }, function (err) {
+              delete converting[disc.path];
+              GT4.ui.toast(GT4.errorText(err), true);
+              GT4.backend.call("asset_discs_list", {}).then(paintAssets);
+            });
+          }
+        }
+      }, GT4.t("games.asset_convert"));
+      button.disabled = !ffmpegFound;
+      return button;
+    }
     function assetRow(disc) {
       var name = disc.ok ? disc.name + (disc.region ? " (" + disc.region + ")" : "") : disc.path.split(/[\\/]/).pop();
       var detail = disc.ok
         ? [disc.serial, GT4.t("games.asset_movies", { count: disc.course_movies }),
           disc.other_format_movies ? GT4.t("games.asset_pal_movies", { count: disc.other_format_movies }) : "",
+          disc.converted_movies ? GT4.t("games.asset_converted", { count: disc.converted_movies }) : "",
           GT4.games.size(disc.size_bytes)].filter(Boolean).join(" · ")
         : GT4.t("games.asset_missing", { reason: disc.reason });
       return h("div", { class: "row asset-row" }, [
@@ -125,6 +170,7 @@
           h("span", { class: "game-image", title: disc.path, text: GT4.t("games.image_at", { path: disc.path }) })
         ]),
         h("div", { class: "ctl" }, [
+          disc.ok && disc.other_format_movies > (disc.converted_movies || 0) ? convertButton(disc) : null,
           h("button", {
             class: "btn small danger", type: "button",
             on: {
@@ -142,6 +188,7 @@
       ]);
     }
     function paintAssets(view) {
+      ffmpegFound = view.ffmpeg || null;
       GT4.ui.clear(assets);
       view.discs.forEach(function (disc) {
         assets.appendChild(assetRow(disc));
@@ -163,8 +210,31 @@
               });
             }
           }
-        }, GT4.t("games.assets_add"))
+        }, GT4.t("games.assets_add")),
+        h("button", {
+          class: "btn small", type: "button",
+          on: {
+            click: function () {
+              GT4.backend.call("asset_discs_choose_ffmpeg", {}).then(function (chosen) {
+                if (chosen) {
+                  paintAssets(chosen);
+                }
+              }, function (err) {
+                GT4.ui.toast(GT4.errorText(err), true);
+              });
+            }
+          }
+        }, GT4.t("games.ffmpeg_choose"))
       ]));
+      var palLeft = view.discs.some(function (disc) {
+        return disc.ok && disc.other_format_movies > (disc.converted_movies || 0);
+      });
+      if (palLeft || ffmpegFound) {
+        assets.appendChild(h("p", {
+          class: "note",
+          text: ffmpegFound ? GT4.t("games.ffmpeg_at", { path: ffmpegFound }) : GT4.t("games.ffmpeg_none")
+        }));
+      }
     }
     content.appendChild(h("section", { class: "settings-section" }, [
       h("h2", { class: "section-head", text: GT4.t("games.assets_title") }),
