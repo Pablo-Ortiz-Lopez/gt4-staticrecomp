@@ -1267,7 +1267,11 @@ pub fn course_movie_count(path: &Path) -> Result<(usize, usize), String> {
     SourceDisc::open(path).map(|disc| (disc.movies.len(), disc.other.len()))
 }
 
-/// What the overlay is made from: each image's path, size and modification time.
+/// The revision of the rules that choose what an overlay holds (raise it when they change, as when `tt_` courses began
+/// to take their movie: 2): a kept overlay made under other rules is made again.
+const OVERLAY_RULES: u32 = 2;
+
+/// What the overlay is made from: the rules, and each image's path, size and modification time.
 fn key_of(spec2: &Path, sources: &[PathBuf], wants: Wants) -> String {
     let describe = |path: &Path| {
         let metadata = fs::metadata(path).ok();
@@ -1279,7 +1283,7 @@ fn key_of(spec2: &Path, sources: &[PathBuf], wants: Wants) -> String {
         format!("{}|{size}|{modified}\n", path.display())
     };
     let images: String = std::iter::once(spec2).chain(sources.iter().map(PathBuf::as_path)).map(describe).collect();
-    format!("courses={} intro={} music={}\n{images}", wants.courses, wants.intro, wants.music)
+    format!("rules={OVERLAY_RULES} courses={} intro={} music={}\n{images}", wants.courses, wants.intro, wants.music)
 }
 
 /// The overlay in `folder`, written again when any image changed since it was made.
