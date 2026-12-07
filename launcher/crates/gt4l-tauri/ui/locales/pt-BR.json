@@ -242,6 +242,8 @@
   "setting.lan.help": "Ligado, o jogo ganha um adaptador de rede e Arcade > Multi-LAN Race funciona (o Spec II também passa a mostrar esse menu). No jogo, escolha a configuração de rede GT4Recomp LAN, que já vem no cartão de memória. PCs na mesma rede se encontram sozinhos. Para PCs em casas diferentes, instale o Tailscale nos dois e entre com a mesma conta: o launcher os encontra. Desligado, o jogo não tem adaptador, como o original.",
   "setting.check_vu_code.label": "Verificar código VU compilado",
   "setting.check_vu_code.help": "Compara o código compilado da unidade vetorial com a referência enquanto você joga. Mais lento.",
+  "setting.spec2_course_movies.label": "Vídeos dos circuitos no Spec II",
+  "setting.spec2_course_movies.help": "Ligado, a seleção de circuito do Spec II mostra o vídeo de cada circuito, lido da sua imagem do Gran Turismo 4 (NTSC), que também precisa estar configurada no launcher. Nenhuma imagem de disco é alterada ou copiada. Desligado, a prévia do circuito fica parada, como no disco do Spec II.",
   "choice.check_vu_code.off": "Desligado",
   "choice.check_vu_code.100": "A cada 100 chamadas",
   "choice.check_vu_code.1000": "A cada 1000 chamadas",
