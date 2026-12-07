@@ -445,7 +445,12 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         // Fork: Spec II's course movies, read from the Gran Turismo 4 image set up in the launcher and from the asset discs
         // (Settings > Games; `gt4l_disc::spec2_movies`: each gives the courses the ones before it lack), laid over
         // the disc through their own overlay. Without a usable source Play goes on without them and the log says why.
-        if state.config.settings.is_on("spec2_course_movies") {
+        // The PAL opening (`spec2_pal_intro`) comes through the same overlay, from a converted PAL disc.
+        let wants = gt4l_disc::spec2_movies::Wants {
+            courses: state.config.settings.is_on("spec2_course_movies"),
+            intro: state.config.settings.is_on("spec2_pal_intro"),
+        };
+        if wants.courses || wants.intro {
             let mut sources = Vec::new();
             let mut images = Vec::new();
             if let Installed::Ready { image, .. } = state.installed_of(&games::GT4) {
@@ -463,11 +468,11 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
             let overlay = if sources.is_empty() {
                 Err("no Gran Turismo 4 set up and no asset disc linked".to_string())
             } else {
-                gt4l_disc::spec2_movies::ensure_overlay(&disc, &sources, &dirs.prepared())
+                gt4l_disc::spec2_movies::ensure_overlay(&disc, &sources, &dirs.prepared(), wants)
             };
             match overlay {
                 Ok(overlay) => {
-                    state::log(&dirs, &format!("course movies: on ({})", overlay.display()));
+                    state::log(&dirs, &format!("course movies: {wants:?} ({})", overlay.display()));
                     extra.push(("GT4_DISC_OVERLAY_MOVIES".into(), overlay.display().to_string()));
                 }
                 Err(error) => state::log_warn(&dirs, &format!("course movies: off for this session ({error})")),

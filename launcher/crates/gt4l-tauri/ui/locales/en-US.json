@@ -268,6 +268,8 @@
   "setting.check_vu_code.help": "Compares compiled vector-unit code with the reference while playing. Slower.",
   "setting.spec2_course_movies.label": "Course movies in Spec II",
   "setting.spec2_course_movies.help": "On, Spec II's Course Select plays each course's movie, read from your Gran Turismo 4 disc image set up in the launcher and from the asset discs (Settings > Games). No disc image is changed or copied. Off, the course preview stays still, as on the Spec II disc.",
+  "setting.spec2_pal_intro.label": "PAL opening in Spec II",
+  "setting.spec2_pal_intro.help": "On, Spec II opens with the European Gran Turismo 4 opening (another song) instead of its own. It is read from a PAL Gran Turismo 4 asset disc once its movies are converted (Settings > Games). No disc image is changed or copied. Off, or without that disc, Spec II plays its own opening.",
   "games.assets_title": "Asset discs",
   "games.assets_note": "Not playable. The launcher only reads assets from these discs, where they are, without copying or changing them: today the course movies of Spec II (Settings > General). Gran Turismo 4 of any region or Tourist Trophy. Spec II plays only NTSC movies: those of a PAL disc are used once converted (Convert for Spec II).",
   "games.assets_tag": "Assets only",

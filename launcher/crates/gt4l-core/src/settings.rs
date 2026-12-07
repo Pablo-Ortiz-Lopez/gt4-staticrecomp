@@ -331,6 +331,16 @@ pub const SETTINGS: &[SettingDef] = &[
         default: "off",
         connected: true,
     },
+    SettingDef {
+        id: "spec2_pal_intro",
+        page: Page::General,
+        group: "Spec II",
+        title: "PAL opening in Spec II",
+        info: "On, Spec II opens with the European Gran Turismo 4 opening (another song) instead of its own: it is read from a PAL Gran Turismo 4 asset disc whose movies were converted for Spec II (Settings > Games). No disc image is changed or copied. Off, or without such a disc, Spec II plays its own opening.",
+        kind: TOGGLE,
+        default: "off",
+        connected: true,
+    },
 ];
 
 /// Settings that earlier launchers stored and that are now fixed (owner, 2026-10-21). A value of one of these in

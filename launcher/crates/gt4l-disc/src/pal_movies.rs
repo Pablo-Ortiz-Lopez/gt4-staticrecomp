@@ -87,8 +87,10 @@ pub fn convert(image: &Path, ffmpeg: &Path, folder: &Path, mut progress: impl Fn
         let file = &mut disc.files[movie.file].file;
         let mut bytes = vec![0; movie.size as usize];
         file.seek(SeekFrom::Start(movie.offset)).and_then(|_| file.read_exact(&mut bytes)).map_err(|error| error.to_string())?;
-        let made = pss::video_of(&bytes)
-            .and_then(|original| encode(ffmpeg, &original.stream).map(|stream| pss::mux_video(&pss::tidy_video(&stream), &original)));
+        // The sound, if any (the opening's), goes back in byte for byte.
+        let made = pss::video_of(&bytes).and_then(|original| {
+            encode(ffmpeg, &original.stream).map(|stream| pss::mux(&pss::tidy_video(&stream), &pss::audio_of(&bytes), &original))
+        });
         match made {
             Ok(movie) => {
                 let partial = folder.join(format!("{course}.pss.part"));
