@@ -375,6 +375,7 @@
 
     // The answer of every list and change command (list, import, new, rename, delete, activate) is the list: it is
     // drawn and kept in memory for the next open (TASK-114 rc5). `focusId` keeps the focus on that row when drawn again.
+    var lastActive = null;
     function apply(result, message, focusId) {
       if (result && typeof result.game === "string") {
         currentGame = result.game || currentGame;
@@ -386,6 +387,12 @@
       if (result && Array.isArray(result.items)) {
         items = result.items;
         GT4.cache.library[kindName] = result;
+        // Fork: the save editor below the list follows the active save.
+        var active = items.filter(function (item) { return item.active; }).map(function (item) { return item.id; }).join("|");
+        if (kindName === "saves" && lastActive !== null && active !== lastActive && GT4.saveEditor) {
+          GT4.saveEditor.refresh();
+        }
+        lastActive = active;
       }
       if (result && typeof result.folder === "string" && result.folder) {
         folderText.textContent = result.folder;
@@ -496,7 +503,14 @@
   }
 
   GT4.tabPages.saves = function (content, host) {
-    return mountLibrary(content, host, "saves");
+    var listed = mountLibrary(content, host, "saves");
+    // Fork: the save editor works on the active save, so it lives in the same tab, below the list.
+    if (GT4.saveEditor) {
+      var editor = h("section", { class: "settings-section ed-section" });
+      content.appendChild(editor);
+      GT4.saveEditor.mount(editor);
+    }
+    return listed;
   };
   GT4.tabPages.replays = function (content, host) {
     return mountLibrary(content, host, "replays");

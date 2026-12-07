@@ -26,7 +26,6 @@
     { id: "games", key: "tab.games" },
     { id: "lan", key: "tab.lan" },
     { id: "saves", key: "tab.saves" },
-    { id: "editor", key: "tab.editor" },
     { id: "replays", key: "tab.replays" },
     { id: "achievements", key: "tab.achievements" },
     { id: "mods", key: "tab.mods" },
