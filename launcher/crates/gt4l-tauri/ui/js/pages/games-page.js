@@ -113,7 +113,9 @@
     function assetRow(disc) {
       var name = disc.ok ? disc.name + (disc.region ? " (" + disc.region + ")" : "") : disc.path.split(/[\\/]/).pop();
       var detail = disc.ok
-        ? [disc.serial, GT4.t("games.asset_movies", { count: disc.course_movies }), GT4.games.size(disc.size_bytes)].filter(Boolean).join(" · ")
+        ? [disc.serial, GT4.t("games.asset_movies", { count: disc.course_movies }),
+          disc.other_format_movies ? GT4.t("games.asset_pal_movies", { count: disc.other_format_movies }) : "",
+          GT4.games.size(disc.size_bytes)].filter(Boolean).join(" · ")
         : GT4.t("games.asset_missing", { reason: disc.reason });
       return h("div", { class: "row asset-row" }, [
         h("div", { class: "k" }, [

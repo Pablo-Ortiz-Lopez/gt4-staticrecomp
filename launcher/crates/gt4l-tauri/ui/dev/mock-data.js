@@ -286,7 +286,7 @@
     };
   }
   var mockAssetDiscs = [{ path: "D:/Games/PS2/Gran Turismo 4 PAL.iso", ok: true, kind: "gt4", name: "Gran Turismo 4",
-    region: "PAL", serial: "SCES-51719", course_movies: 70, size_bytes: 5660540928 }];
+    region: "PAL", serial: "SCES-51719", course_movies: 1, other_format_movies: 57, size_bytes: 5660540928 }];
   function discordRow() {
     return {
       id: "discord_rich_presence", label: "Discord Rich Presence", group: "general", page: "basic", control: "toggle",
@@ -905,7 +905,7 @@
         return { discs: mockAssetDiscs };
       case "asset_discs_add":
         mockAssetDiscs.push({ path: "D:/Games/PS2/Tourist Trophy.iso", ok: true, kind: "tourist_trophy", name: "Tourist Trophy",
-          region: "PAL", serial: "SCES-53361", course_movies: 37, size_bytes: 3173777408 });
+          region: "PAL", serial: "SCES-53361", course_movies: 0, other_format_movies: 36, size_bytes: 3173777408 });
         return { discs: mockAssetDiscs };
       case "asset_discs_remove":
         mockAssetDiscs = mockAssetDiscs.filter(function (disc) { return disc.path !== args.path; });

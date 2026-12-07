@@ -4,7 +4,8 @@
 //! `settings.toml`).
 //!
 //! An image is accepted when it is Gran Turismo 4 (any region; the course movies are in its second layer) or Tourist
-//! Trophy, and its catalogue lists course movies.
+//! Trophy, and its catalogue lists course movies. A PAL disc's movies (640x512 at 25 fps) are counted apart: Spec II
+//! (NTSC) cannot play them as they are, so today they give no course movie.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,8 +28,10 @@ pub struct AssetDisc {
     pub region: &'static str,
     /// The boot serial, for example `SCES-51719`.
     pub serial: String,
-    /// Course movies the disc has (by course name).
+    /// Course movies Spec II can play (by course name).
     pub course_movies: usize,
+    /// Course movies in another picture size (PAL, 640x512 at 25 fps): kept for later, not used by the course movies.
+    pub other_format_movies: usize,
     pub size_bytes: u64,
 }
 
@@ -61,11 +64,11 @@ pub fn identify(path: &Path) -> Result<AssetDisc, String> {
         .and_then(|bytes| crate::cnf::parse(&bytes).ok())
         .map(|config| config.serial)
         .unwrap_or_default();
-    let course_movies = crate::spec2_movies::course_movie_count(path)?;
-    if course_movies == 0 {
+    let (course_movies, other_format_movies) = crate::spec2_movies::course_movie_count(path)?;
+    if course_movies + other_format_movies == 0 {
         return Err("this disc has no course movies".into());
     }
-    Ok(AssetDisc { kind, name, region: region_of(&serial), serial, course_movies, size_bytes })
+    Ok(AssetDisc { kind, name, region: region_of(&serial), serial, course_movies, other_format_movies, size_bytes })
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

@@ -69,6 +69,8 @@ pub struct Summary {
     pub from_each: Vec<usize>,
     /// Source discs that could not be used, with why.
     pub refused: Vec<String>,
+    /// Course movies of the sources left out because Spec II cannot play their picture size (PAL discs).
+    pub other_format: usize,
 }
 
 fn read_at(file: &mut File, offset: u64, length: usize) -> Result<Vec<u8>, String> {
@@ -371,6 +373,17 @@ fn fnv1a64(data: &[u8]) -> u64 {
     data.iter().fold(0xCBF2_9CE4_8422_2325u64, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01B3))
 }
 
+/// The picture size of Spec II's own movies (NTSC, 29.97 frames per second).
+const SPEC2_PICTURE: (u16, u16) = (640, 448);
+
+/// The picture size in the first MPEG sequence header of the movie at `offset` (in its first 256 KiB).
+fn picture_size(file: &mut File, offset: u64) -> Option<(u16, u16)> {
+    let head = read_at(file, offset, 256 << 10).ok()?;
+    let at = head.windows(4).position(|w| w == [0x00, 0x00, 0x01, 0xB3])?;
+    let bytes = head.get(at + 4..at + 7)?;
+    Some((u16::from(bytes[0]) << 4 | u16::from(bytes[1]) >> 4, u16::from(bytes[1] & 15) << 8 | u16::from(bytes[2])))
+}
+
 struct Extent {
     offset: u64,
     length: u64,
@@ -386,6 +399,8 @@ struct SourceDisc {
     size: u64,
     data_start: u64,
     movies: BTreeMap<String, Vec<u8>>,
+    /// Course movies left out because Spec II cannot play them (another picture size: the PAL discs' 640x512 at 25 fps).
+    other_format: usize,
 }
 
 impl SourceDisc {
@@ -409,16 +424,23 @@ impl SourceDisc {
             _ => return Err(format!("not Gran Turismo 4 or Tourist Trophy (volume {volume})")),
         };
         let catalogue = find_catalogue(&mut file, start * SECTOR, 1 << 30)?;
+        let data_start = catalogue.data_start();
         let mut movies = BTreeMap::new();
+        let mut other_format = 0;
         for (key, meta, _) in records(&catalogue.pages)? {
             if key.len() > 8 && key.ends_with(b".pss") && meta.first() == Some(&1) {
                 let name = String::from_utf8_lossy(&key[4..key.len() - 4]).into_owned();
                 if let Some(course) = name.strip_prefix(prefix) {
-                    movies.insert(course.to_string(), meta);
+                    let (page, _, _) = file_fields(&meta)?;
+                    if picture_size(&mut file, data_start + u64::from(page) * SECTOR) == Some(SPEC2_PICTURE) {
+                        movies.insert(course.to_string(), meta);
+                    } else {
+                        other_format += 1;
+                    }
                 }
             }
         }
-        Ok(SourceDisc { path: path.to_path_buf(), file, size, data_start: catalogue.data_start(), movies })
+        Ok(SourceDisc { path: path.to_path_buf(), file, size, data_start, movies, other_format })
     }
 }
 
@@ -505,7 +527,9 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
     }
     if wanted.is_empty() {
         let why = if refused.is_empty() { String::new() } else { format!(" ({})", refused.join("; ")) };
-        return Err(format!("none of the discs given has a course movie Spec II asks for{why}"));
+        let pal = opened.iter().map(|disc| disc.other_format).sum::<usize>();
+        let pal = if pal > 0 { format!("; {pal} movies are in another picture size (PAL) that Spec II cannot play") } else { String::new() };
+        return Err(format!("none of the discs given has a course movie Spec II can play{pal}{why}"));
     }
 
     // The movies, one after another from the Spec II image's end, each on a sector start.
@@ -699,14 +723,16 @@ pub fn overlay_bytes(spec2: &Path, sources: &[PathBuf]) -> Result<(Vec<u8>, Summ
         movies: extents.len(),
         movie_bytes: extents.iter().map(|extent| extent.length).sum(),
         from_each: opened.iter().enumerate().map(|(index, _)| wanted.values().filter(|(i, _)| *i == index).count()).collect(),
+        other_format: opened.iter().map(|disc| disc.other_format).sum(),
         refused,
     };
     Ok((out, summary))
 }
 
-/// The courses a source disc (Gran Turismo 4 or Tourist Trophy) has a movie for; an error when it is neither.
-pub fn course_movie_count(path: &Path) -> Result<usize, String> {
-    SourceDisc::open(path).map(|disc| disc.movies.len())
+/// The course movies of a source disc (Gran Turismo 4 or Tourist Trophy): (those Spec II can play, those in another
+/// picture size, as on the PAL discs); an error when the disc is neither.
+pub fn course_movie_count(path: &Path) -> Result<(usize, usize), String> {
+    SourceDisc::open(path).map(|disc| (disc.movies.len(), disc.other_format))
 }
 
 /// What the overlay is made from: each image's path, size and modification time.

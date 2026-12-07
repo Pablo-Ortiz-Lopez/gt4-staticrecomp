@@ -3,7 +3,7 @@
 Spec II's Course Select shows a still picture where GT4 plays a short movie of each course: the game asks for
 `mpeg/main/<course code>.pss` as GT4 does, but the Spec II disc carries only five of those movies. Gran Turismo 4 keeps
 one movie per course in the `GT4.VOL` of its second layer; Tourist Trophy keeps the courses it shares with GT4 as
-`tt_<course>.pss`.
+`tt_<course>.pss`. Spec II is NTSC, so only NTSC movies play (see below).
 
 ## Asset discs
 
@@ -29,14 +29,20 @@ ones before it have no movie for.
   header, before the overlay is written.
 
 Courses no source has a movie for take the movie of the same place (for example the gymkhana layouts, the 24-hour
-Sarthe, the Test Course lengths, `r_` reversed layouts). With the Spec II 1.10 images (112 courses), measured:
+Sarthe, the Test Course lengths, `r_` reversed layouts).
 
-| Sources | Courses with a movie | Movies read |
-|---|---|---|
-| GT4 NTSC | 102 | 59 (about 1.6 GB, never copied) |
-| GT4 PAL | 96 | 53 |
-| Tourist Trophy | 58 | 36 |
-| GT4 PAL, then Tourist Trophy | 96 (Tourist Trophy adds none) | 53 |
+Only movies in Spec II's own picture size (640x448, NTSC at 29.97 fps) are used. A PAL disc's course movies are
+640x512 at 25 fps, and Spec II's movie player stops the game on them (**Confirmed**: with GT4 PAL as the source the game
+halted on entering World Circuits, "missing code at 0x803F3F3E"); they are counted apart, shown on the Games tab as not
+usable yet, and left out. Using them needs a conversion to NTSC first. With the Spec II 1.10 images (112 courses),
+measured:
+
+| Sources | Courses with a movie | Movies read | Left out (PAL) |
+|---|---|---|---|
+| GT4 NTSC | 102 | 59 (about 1.6 GB, never copied) | 0 |
+| GT4 PAL | 6 | 1 | 57 |
+| GT4 PAL, then GT4 NTSC | 102 | 59 | 57 |
+| Tourist Trophy (PAL) | 0 | 0 | 36 |
 
 Confirmed in game (Spec II 1.10, GT4 NTSC as source): World Circuits plays the movies of Tsukuba Wet and Fuji Speedway
 90's in the course preview.
