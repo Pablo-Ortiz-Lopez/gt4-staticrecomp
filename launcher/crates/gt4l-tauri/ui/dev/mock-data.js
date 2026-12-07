@@ -289,7 +289,8 @@
   var mockPacks = [];
   var mockFfmpeg = null;
   var mockAssetDiscs = [{ path: "D:/Games/PS2/Gran Turismo 4 PAL.iso", ok: true, kind: "gt4", name: "Gran Turismo 4",
-    region: "PAL", serial: "SCES-51719", course_movies: 1, other_format_movies: 57, converted_movies: 0, size_bytes: 5660540928 }];
+    region: "PAL", serial: "SCES-51719", course_movies: 1, other_format_movies: 57, converted_movies: 0, size_bytes: 5660540928,
+    unconverted_movies: 1 }]; // only its PAL opening is used (the NTSC Gran Turismo 4 gives the courses)
   function discordRow() {
     return {
       id: "discord_rich_presence", label: "Discord Rich Presence", group: "general", page: "basic", control: "toggle",
@@ -907,7 +908,12 @@
       case "asset_discs_list":
         return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_convert":
-        mockAssetDiscs.forEach(function (disc) { if (disc.path === args.path) { disc.converted_movies = disc.other_format_movies; } });
+        mockAssetDiscs.forEach(function (disc) {
+          if (disc.path === args.path) {
+            disc.converted_movies = (disc.converted_movies || 0) + (disc.unconverted_movies || 0);
+            disc.unconverted_movies = 0;
+          }
+        });
         return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_download_ffmpeg":
         mockFfmpeg = "C:\\Program Files\\GT4Recomp\\data\\tools\\ffmpeg\\ffmpeg.exe";
@@ -917,7 +923,8 @@
         return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "asset_discs_add":
         mockAssetDiscs.push({ path: "D:/Games/PS2/Tourist Trophy.iso", ok: true, kind: "tourist_trophy", name: "Tourist Trophy",
-          region: "PAL", serial: "SCES-53361", course_movies: 0, other_format_movies: 36, size_bytes: 3173777408 });
+          region: "PAL", serial: "SCES-53361", course_movies: 0, other_format_movies: 36, size_bytes: 3173777408,
+          unconverted_movies: 1 }); // Valencia
         return { discs: mockAssetDiscs, packs: mockPacks, ffmpeg: mockFfmpeg, ffmpeg_download_bytes: 119467219 };
       case "media_pack_export":
         return { movies: 3, music: 33, bytes: 1153699718 };
