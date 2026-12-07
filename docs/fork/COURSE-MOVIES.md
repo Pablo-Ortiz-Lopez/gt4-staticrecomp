@@ -89,6 +89,23 @@ PAL GT4 disc's converted folder (`Wants::intro` in `spec2_movies.rs`). Without s
   credits. Its sound is the PAL disc's, byte for byte, in the layout heard in game before (the whole opening with its
   song, 3 min 20 s, from a file made by hand the same way and of the same size).
 
+## The PAL music
+
+**PAL music in Spec II** (Settings > General, off by default) gives Spec II the songs only the European Gran Turismo 4
+has, read from a PAL GT4 asset disc, through the same overlay (`Wants::music`; the music list in `mads.rs`):
+
+- Spec II's music is in `sound_gt/ads/us`: 65 race and photo tracks, listed in `ads.inf` (`MADS`: a table of id, file,
+  title, artist and genre). The PAL disc's is in `bgm/uk` of the `GT4.VOL` on its first layer (its movies are in another
+  volume on the second): 97 tracks, of which 32 Spec II lacks (`race_07`..`race_18`, `race_21`..`race_34`,
+  `race_85`..`race_90`).
+- Spec II keeps its 65 ids and file names; slot n points at the n-th of those 32 tracks (again from the first when they
+  run out), read byte for byte from the PAL image, and the music list gets their title, artist and genre. The list is
+  Spec II's own with the new texts added at its end, written next to the overlay (`spec2-music.inf`: an overlay record
+  cannot lie past the disc's end) and read like a source. The `.adm` files are not touched.
+- **High confidence:** the result is the same as a community-made Spec II image with the European music that the
+  contributor plays (compared: the same track table, entry by entry; the same 32 PAL files in the same slots). Not yet
+  heard in game through the overlay.
+
 Code: `launcher/crates/gt4l-disc/src/spec2_movies.rs` (catalogue format in its header comment). Checks: unit tests of
 the page reader and writer, the index lookup, the catalogue rebuild, the asset disc list, the movie layout (a
 converted movie reads back to the same picture stream in 16 KiB packs) and the ffmpeg settings; `tests/spec2_movies_real.rs`

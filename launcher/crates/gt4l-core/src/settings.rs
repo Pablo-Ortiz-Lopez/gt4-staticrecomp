@@ -320,6 +320,16 @@ pub const SETTINGS: &[SettingDef] = &[
         default: "off",
         connected: true,
     },
+    SettingDef {
+        id: "spec2_pal_music",
+        page: Page::General,
+        group: "Spec II",
+        title: "PAL music in Spec II",
+        info: "On, Spec II plays the songs only the European Gran Turismo 4 has (32 tracks) in place of its own race and photo music, read from a PAL Gran Turismo 4 asset disc (Settings > Games). Spec II keeps its own track list, so some songs come round more than once. No disc image is changed or copied. Off, or without that disc, Spec II plays its own music.",
+        kind: TOGGLE,
+        default: "off",
+        connected: true,
+    },
 ];
 
 /// Settings that earlier launchers stored and that are now fixed (owner, 2026-10-21). A value of one of these in
