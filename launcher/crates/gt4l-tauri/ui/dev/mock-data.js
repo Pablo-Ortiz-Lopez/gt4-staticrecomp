@@ -668,6 +668,16 @@
     return v;
   }
 
+  // Fork: Settings > LAN.
+  var mockLanGiven = ["10.70.0.3"];
+  function mockLanView() {
+    return {
+      port: 31800,
+      this_pc: [{ adapter: "Wi-Fi", address: "192.168.1.20" }, { adapter: "wg0", address: "10.70.0.10" }],
+      tailscale: { installed: false, running: false, peers: [] },
+      given: mockLanGiven.slice()
+    };
+  }
   function invoke(command, args) {
     args = args || {};
     if (command === "ra_login") {
@@ -713,6 +723,17 @@
           version: discGame === "spec2" ? "1.10" : "2.00", name: gameById(discGame).disc_name, game: discGame,
           gameName: gameById(discGame).name, mismatch: !!asked && asked !== discGame, requested: asked };
       }
+      case "lan_status":
+        return mockLanView();
+      case "lan_peer_add":
+        if (!/^[A-Za-z0-9._-]+(:[0-9]{1,5})?$/.test(String(args.address).trim())) {
+          throw new Error("Not added: " + args.address + " is not one address");
+        }
+        mockLanGiven.push(String(args.address).trim());
+        return mockLanView();
+      case "lan_peer_remove":
+        mockLanGiven = mockLanGiven.filter(function (address) { return address !== args.address; });
+        return mockLanView();
       case "games_list":
         return gamesView();
       case "select_game":

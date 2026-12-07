@@ -463,7 +463,9 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         let peers = gt4l_platform::lan::tailnet_peers();
         let names: Vec<String> = peers.iter().map(|peer| format!("{} {}", peer.name, peer.address)).collect();
         state::log(&dirs, &format!("lan: on; tailnet PCs [{}]", names.join(", ")));
-        let named = std::env::var("GT4_NET_PEERS").ok();
+        // PCs given on the LAN tab (any private network: WireGuard, ZeroTier...) after those of `GT4_NET_PEERS`.
+        let given = gt4l_core::lan::load_peers(&lan_config_folder(&state));
+        let named = gt4l_core::lan::named_peers(std::env::var("GT4_NET_PEERS").ok().as_deref(), &given);
         extra.extend(gt4l_core::lan::environment(overlay.as_deref(), &peers, named.as_deref()));
     }
     // GSdx runs the game (decision 0070) unless the player chose CoreGS 2.0 (in the game executable): without a
@@ -1064,6 +1066,53 @@ pub async fn saves_import(app: AppHandle, game: Option<String>, shared: State<'_
 #[tauri::command]
 pub async fn replays_import(app: AppHandle, game: Option<String>, shared: State<'_, Shared>) -> Result<Option<LibraryView>, String> {
     import_with_picker(app, shared.inner().clone(), Kind::Replays, game).await
+}
+
+/// Fork (LAN tab): the folder of `settings.toml`, where the PCs given by hand are kept (`lan-peers.json`).
+fn lan_config_folder(state: &state::AppState) -> PathBuf {
+    state.user_dirs.config_file().parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// Fork (LAN tab): what it shows. `{port, this_pc: [{adapter, address}], tailscale: {installed, running, peers: [{name,
+/// address}]}, given: [text]}`.
+fn lan_view(config: &Path) -> Value {
+    let tailscale = gt4l_platform::lan::tailscale_state();
+    let this_pc: Vec<Value> = gt4l_platform::lan::local_addresses()
+        .into_iter()
+        .map(|local| json!({ "adapter": local.adapter, "address": local.address }))
+        .collect();
+    json!({
+        "port": gt4l_core::lan::PORT,
+        "this_pc": this_pc,
+        "tailscale": {
+            "installed": tailscale.installed,
+            "running": tailscale.running,
+            "peers": tailscale.peers.iter().map(|peer| json!({ "name": peer.name, "address": peer.address })).collect::<Vec<_>>(),
+        },
+        "given": gt4l_core::lan::load_peers(config),
+    })
+}
+
+#[tauri::command]
+pub async fn lan_status(shared: State<'_, Shared>) -> Result<Value, String> {
+    let config = lan_config_folder(&lock(&shared));
+    tauri::async_runtime::spawn_blocking(move || lan_view(&config)).await.map_err(|error| error.to_string())
+}
+
+/// Fork (LAN tab): adds another PC by address or name (`host` or `host:port`); a text that is not one is refused.
+#[tauri::command]
+pub async fn lan_peer_add(address: String, shared: State<'_, Shared>) -> Result<Value, String> {
+    let config = lan_config_folder(&lock(&shared));
+    let language = state::current_language();
+    gt4l_core::lan::add_peer(&config, &address).map_err(|reason| messages::render("lan.peer_refused", language, &[("reason", &reason)]))?;
+    tauri::async_runtime::spawn_blocking(move || lan_view(&config)).await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn lan_peer_remove(address: String, shared: State<'_, Shared>) -> Result<Value, String> {
+    let config = lan_config_folder(&lock(&shared));
+    gt4l_core::lan::remove_peer(&config, &address)?;
+    tauri::async_runtime::spawn_blocking(move || lan_view(&config)).await.map_err(|error| error.to_string())
 }
 
 /// The game the page shows for an import: the page's answer when it names a game of the launcher, else the selected one.

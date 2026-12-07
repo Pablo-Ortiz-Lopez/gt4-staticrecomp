@@ -8,11 +8,16 @@ the IOP receive fix.
 
 ## Playing
 
-1. Launcher > Settings > General: turn on **LAN races** on every PC.
+1. Launcher > Settings > **LAN**: turn on **LAN races** on every PC.
 2. Same network (one home): nothing else. The PCs find each other through the network's broadcast address.
-3. Different homes: install [Tailscale](https://tailscale.com) on every PC and sign in to the same tailnet (one account,
-   or share the device). At Play the launcher reads the tailnet's online Windows and Linux PCs and gives them to the
-   game. No port has to be opened on any router.
+3. Different homes: link the PCs with any private network (a VPN); none is preferred. No port has to be opened on any
+   router.
+   - [Tailscale](https://tailscale.com): the launcher can read it by itself. Sign in to the same tailnet on every PC
+     (one account, or share the device); at Play the launcher gives the game the tailnet's online Windows and Linux PCs.
+   - Any other (WireGuard, ZeroTier, Radmin VPN...): on every PC, add the other PCs' addresses on that network under
+     **Other PCs** on the LAN tab (`10.0.0.2`, or `10.0.0.2:31801` for another port; kept in `lan-peers.json` next to
+     `settings.toml`). The tab's **This PC** section lists this PC's addresses by network, to tell the others which one
+     to add. A PC given by hand is accepted at any address, so a network outside the private ranges works too.
 4. In the game, every console sets Options > LAN Settings (one Host, the number of players, a different Console Name),
    then Arcade > Multi-LAN Race, network configuration **GT4Recomp LAN** > Connect.
 
@@ -23,6 +28,12 @@ configuration already on the card, the player's own or this one, is kept as it i
 game's icon files for that folder are left out: only the console's card browser shows them.
 
 Windows Firewall may ask once, the first time the game opens its UDP port (31800); allow it on private networks.
+
+The **LAN** tab (`launcher/crates/gt4l-tauri/ui/js/pages/lan-page.js`; commands `lan_status`, `lan_peer_add`,
+`lan_peer_remove`) holds the switch and says how the PCs find each other: this PC's IPv4 addresses with the adapter of
+each (`gt4l_platform::lan::local_addresses`), whether Tailscale is installed and running and the online PCs it lists,
+and the PCs given by hand. At Play the game gets, as named PCs, those of `GT4_NET_PEERS` in the launcher's environment,
+then those given by hand, then the tailnet's.
 
 With the switch off the game has no adaptor at all, exactly as before: no socket, the DEV9 window is not answered and the
 DEV9 driver reports "unknown dev9 hardware", as on a console without the adaptor.

@@ -6,13 +6,103 @@
 //! passes their addresses to the game (`GT4_NET_PEERS`); the game sends to each and keeps talking to the one that answers.
 //! The game accepts frames only from private addresses (the home network and Tailscale's 100.64.0.0/10) unless a peer
 //! was named, so an open port lets no stranger in.
+//!
+//! Tailscale is only the private network the launcher can read by itself. Any other that links the PCs (WireGuard,
+//! ZeroTier, Radmin VPN...) works the same once the other PCs' addresses are given on the LAN tab: they are kept in
+//! `lan-peers.json` next to `settings.toml` and passed to the game with the others.
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-/// The LAN switch on the General page.
+/// The LAN switch (the LAN tab).
 pub const SETTING: &str = "lan";
+
+/// The UDP port the game's adaptor uses (`GT4_NET_PORT`, `native/dev9.cpp`).
+pub const PORT: u16 = 31800;
+
+const PEERS_FILE: &str = "lan-peers.json";
+
+/// A PC given by hand, as the game reads it: `host` or `host:port` (an IPv4 address or a name), trimmed. Refused: an
+/// empty text, spaces, a list, a port outside 1-65535, more than 253 characters.
+pub fn parse_peer(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("no address".into());
+    }
+    if text.len() > 253 || text.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, ',' | ';' | '/' | '\\')) {
+        return Err(format!("{text} is not one address"));
+    }
+    let (host, port) = match text.rsplit_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (text, None),
+    };
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+        return Err(format!("{text} is not an address or a PC name"));
+    }
+    if let Some(port) = port {
+        match port.parse::<u16>() {
+            Ok(number) if number > 0 => {}
+            _ => return Err(format!("{port} is not a port")),
+        }
+    }
+    Ok(text.to_string())
+}
+
+fn peers_file(config: &Path) -> PathBuf {
+    config.join(PEERS_FILE)
+}
+
+/// The PCs given by hand, in the order they were added.
+pub fn load_peers(config: &Path) -> Vec<String> {
+    fs::read_to_string(peers_file(config))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.get("peers").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|text| parse_peer(text).ok())
+        .collect()
+}
+
+fn save_peers(config: &Path, peers: &[String]) -> Result<(), String> {
+    fs::create_dir_all(config).map_err(|error| error.to_string())?;
+    let text = serde_json::to_string_pretty(&serde_json::json!({ "peers": peers })).map_err(|error| error.to_string())?;
+    fs::write(peers_file(config), text).map_err(|error| error.to_string())
+}
+
+/// Adds a PC by hand (kept once); the answer is the new list.
+pub fn add_peer(config: &Path, text: &str) -> Result<Vec<String>, String> {
+    let peer = parse_peer(text)?;
+    let mut peers = load_peers(config);
+    if !peers.iter().any(|known| known.eq_ignore_ascii_case(&peer)) {
+        peers.push(peer);
+        save_peers(config, &peers)?;
+    }
+    Ok(peers)
+}
+
+/// Removes a PC given by hand; the answer is the new list.
+pub fn remove_peer(config: &Path, text: &str) -> Result<Vec<String>, String> {
+    let mut peers = load_peers(config);
+    peers.retain(|known| !known.eq_ignore_ascii_case(text.trim()));
+    save_peers(config, &peers)?;
+    Ok(peers)
+}
+
+/// What the game is given as named PCs: those of `GT4_NET_PEERS` in the launcher's own environment, then those of the
+/// LAN tab.
+pub fn named_peers(from_environment: Option<&str>, given: &[String]) -> Option<String> {
+    let list: Vec<&str> = from_environment
+        .unwrap_or("")
+        .split([',', ' ', ';'])
+        .filter(|item| !item.is_empty())
+        .chain(given.iter().map(String::as_str))
+        .collect();
+    (!list.is_empty()).then(|| list.join(","))
+}
 
 /// One online device of the player's tailnet that could be running the game.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +193,31 @@ mod tests {
         assert!(tailnet_peers("").is_empty());
         assert!(tailnet_peers("{}").is_empty());
         assert!(tailnet_peers(r#"{"Peer": null}"#).is_empty());
+    }
+
+    #[test]
+    fn a_pc_by_hand_is_one_address_or_name_with_an_optional_port() {
+        assert_eq!(parse_peer(" 10.70.0.3 ").as_deref(), Ok("10.70.0.3"));
+        assert_eq!(parse_peer("26.12.0.9:31801").as_deref(), Ok("26.12.0.9:31801"));
+        assert_eq!(parse_peer("desk-pc").as_deref(), Ok("desk-pc"));
+        for wrong in ["", "10.0.0.1 10.0.0.2", "10.0.0.1,10.0.0.2", "pc:0", "pc:70000", "pc:", ":31800", "a/b", "pc!"] {
+            assert!(parse_peer(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn pcs_by_hand_are_kept_once_in_order_and_go_after_the_environment() {
+        let config = std::env::temp_dir().join(format!("gt4l-lan-peers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&config);
+        assert!(load_peers(&config).is_empty());
+        add_peer(&config, "10.70.0.3").unwrap();
+        add_peer(&config, "desk:31801").unwrap();
+        assert_eq!(add_peer(&config, "10.70.0.3").unwrap(), vec!["10.70.0.3".to_string(), "desk:31801".to_string()]);
+        assert!(add_peer(&config, "two words").is_err());
+        assert_eq!(remove_peer(&config, "10.70.0.3").unwrap(), vec!["desk:31801".to_string()]);
+        assert_eq!(named_peers(Some("pc2"), &load_peers(&config)).as_deref(), Some("pc2,desk:31801"));
+        assert_eq!(named_peers(None, &[]), None);
+        fs::remove_dir_all(&config).unwrap();
     }
 
     #[test]

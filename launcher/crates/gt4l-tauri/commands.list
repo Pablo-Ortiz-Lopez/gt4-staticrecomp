@@ -27,6 +27,9 @@ saves_export
 saves_rename
 replays_list
 replays_import
+lan_status
+lan_peer_add
+lan_peer_remove
 replays_delete
 get_controls
 pad_status

@@ -24,6 +24,7 @@
     { id: "graphics", key: "tab.graphics" },
     { id: "controls", key: "tab.controls" },
     { id: "games", key: "tab.games" },
+    { id: "lan", key: "tab.lan" },
     { id: "saves", key: "tab.saves" },
     { id: "replays", key: "tab.replays" },
     { id: "achievements", key: "tab.achievements" },
@@ -1041,13 +1042,30 @@
       title: GT4.t("settings.general_title"),
       // TASK-118 (owner, 2026-10-26): the launcher GPU acceleration sits at the very bottom, under Version.
       filter: function (row) {
-        return row.group === "general" && row.id !== "launcher_gpu";
+        return row.group === "general" && row.id !== "launcher_gpu" && row.id !== "lan";
       },
       extra: function (ctx) {
         content.appendChild(versionRow(ctx));
         renderRows(ctx, ctx.table.rows.filter(function (row) {
           return row.id === "launcher_gpu";
         }), content);
+      }
+    });
+  };
+
+  // Fork: LAN, the LAN races switch, then how the PCs find each other, this PC's addresses, Tailscale and the PCs given by
+  // hand (js/pages/lan-page.js; the panel is made once and put back after each redraw of the switch).
+  GT4.tabPages.lan = function (content, host) {
+    var panel = null;
+    return settingsTab(content, host, {
+      title: GT4.t("lan.title"),
+      note: GT4.t("lan.note"),
+      filter: function (row) {
+        return row.id === "lan";
+      },
+      extra: function () {
+        panel = panel || GT4.lanPanel();
+        content.appendChild(panel);
       }
     });
   };

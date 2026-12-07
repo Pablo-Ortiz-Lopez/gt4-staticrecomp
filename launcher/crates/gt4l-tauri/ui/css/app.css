@@ -1165,3 +1165,10 @@ body.input-pad .selector:focus .selector-arrow { color: var(--white); }
 }
 .ra-unsupported-title { font-weight: 600; color: var(--white); font-size: 14px; margin-bottom: 6px; }
 .ra-unsupported-desc { font-size: 13px; color: var(--silver); line-height: 1.45; }
+
+/* Fork: Settings > LAN (js/pages/lan-page.js). */
+.lan-row { min-height: 34px; }
+.lan-row .ctl { gap: 8px; display: flex; align-items: center; }
+.lan-row .val { font-family: var(--mono, monospace); }
+.lan-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lan-add .lan-input { width: 260px; height: 30px; }

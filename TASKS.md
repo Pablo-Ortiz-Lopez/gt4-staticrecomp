@@ -3445,7 +3445,9 @@ menus and the Spec II course movies. Checks: CTest `native_disc_overlay`.
 PCs, peers named or found by broadcast) behind a network capsule (`scripts/prepare_net_runtime.py`), two runtime fixes
 (the RTINETB receive before the peer's socket exists; the race load wait that read a seconds value as milliseconds),
 an EE library with the extra entries the LAN code paths need (`tools/fork/missing_entries.py`), a "LAN races" launcher
-switch that also writes a ready-made network configuration to the card, and for Spec II a disc overlay that shows its
+switch that also writes a ready-made network configuration to the card, a LAN tab (any private network links PCs in
+different homes: Tailscale is read by itself, any other such as WireGuard by the addresses given there; this PC's
+addresses by network), and for Spec II a disc overlay that shows its
 hidden Multi-LAN Race (two Adhoc script constants, through the disc overlays of the "disc overlays" entry, which
 this builds on; the image is never written). Known issue: in Spec II, an Arcade
 race after leaving the LAN menu never loads (restart the game). Checks: `cargo test` (lan, spec2_lan, netcnf), CTest
