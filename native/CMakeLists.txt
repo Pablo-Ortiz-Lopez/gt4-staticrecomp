@@ -29,6 +29,7 @@ set(DONOR "${GT4_ASSETS_ROOT}/private/references/ps2-web-recomp")
 set(PORT "${GT4_ROOT}/private/slice114-native-base/port")
 set(SHADERS "${GT4_ROOT}/private/slice114-native-base/shaders")
 set(GT4_PORT_DIR "${PORT}" CACHE PATH "Isolated native adapter directory")
+set(GT4_FORK_PORT_MAIN_SHA256 "" CACHE STRING "Fork: SHA-256 of a rebuilt slice200 port main.cpp (empty: the pinned one)")
 set(GT4_SHADER_DIR "${SHADERS}" CACHE PATH "Isolated qualified shader directory")
 # Qualified private capsules are named relative to the assets checkout. In the main checkout this is GT4_ROOT;
 # a worktree passes -DGT4_ASSETS_ROOT=<main checkout> and never links the main private/ directory.
@@ -775,6 +776,11 @@ if(GT4_PERF_RUNTIME_SOURCE)
             string(JSON input_name MEMBER "${perf_manifest}" inputs "${directory}" ${index})
             list(APPEND expected_input_files "${input_name}")
             string(JSON input_hash GET "${perf_manifest}" inputs "${directory}" "${input_name}")
+            # Fork: the slice200 port main.cpp rebuilt from docs/BUILD.md (slice200) outside the owner's checkout; its own
+            # hash is given explicitly and checked the same way (docs/fork/BUILD-FROM-DISC.md).
+            if(directory STREQUAL "PORT" AND input_name STREQUAL "main.cpp" AND GT4_FORK_PORT_MAIN_SHA256)
+                set(input_hash "${GT4_FORK_PORT_MAIN_SHA256}")
+            endif()
             file(SHA256 "${${directory}}/${input_name}" actual_input_hash)
             if(NOT actual_input_hash STREQUAL input_hash)
                 message(FATAL_ERROR "Performance adapter/shader differs: ${input_name}")
