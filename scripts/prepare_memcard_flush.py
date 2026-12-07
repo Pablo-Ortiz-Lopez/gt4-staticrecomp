@@ -7,6 +7,9 @@ card write, and it never flushes on exit. This derives runtime/src/iop/sio2.cpp 
   * flush_cards_now() flushes a pending save on the exit path (called by native/window.cpp when
     GT4_MEMCARD_FLUSH_OVERLAY is defined).
 
+With --second-pad (fork, two-player split screen) it also adds set_connected(), so the host can plug
+the second controller port in while a second controller is open (native/window.cpp, GT4_SECOND_PAD).
+
 Overlay sections are anchored on unique donor text. Removing them must restore the normalized
 input, as scripts/prepare_perf_runtime.py checks for its overlays.
 """
@@ -84,6 +87,26 @@ def remove_overlay(source):
     return source[:first] + DONOR_FLUSH + source[last:]
 
 
+SECOND_PAD_ANCHOR = 'std::uint16_t rumble(int pad) { return pad >= 0 && pad < 2 ? g_feel[pad].rumble.load(std::memory_order_relaxed) : 0; }\n'
+SECOND_PAD_SECTION = '''
+// Fork (split screen): the host plugs the second controller port in while a second controller is open, and
+// unplugs it when that controller goes away. Port 1 stays connected as in reset().
+void set_connected(int pad, bool connected) {
+    if (pad == 1) g_pads[1].connected = connected;
+}
+'''
+
+
+def apply_second_pad(source):
+    return replace_once(source, SECOND_PAD_ANCHOR, SECOND_PAD_ANCHOR + SECOND_PAD_SECTION, 'second pad')
+
+
+def remove_second_pad(source):
+    if source.count(SECOND_PAD_ANCHOR + SECOND_PAD_SECTION) != 1:
+        raise ValueError('derived source lacks the second pad section')
+    return source.replace(SECOND_PAD_ANCHOR + SECOND_PAD_SECTION, SECOND_PAD_ANCHOR, 1)
+
+
 FLUSH_SECTION_MARKER = '// TASK-025 Part A: crash-safe card write.'
 
 # The donor flush_cards() text, restored by remove_overlay(). Kept verbatim (LF) from the pin.
@@ -112,7 +135,7 @@ def read_donor(assets_root):
     return raw.decode('utf-8').replace('\r\n', '\n')
 
 
-def prepare(output, assets_root=None):
+def prepare(output, assets_root=None, second_pad=False):
     assets_root = Path(assets_root or ROOT).resolve()
     output = output.resolve()
     private = assets_root / 'private'
@@ -120,7 +143,9 @@ def prepare(output, assets_root=None):
         raise ValueError('Derived donor code must stay inside the assets checkout private/')
     source = read_donor(assets_root)
     derived = apply_overlay(source)
-    if remove_overlay(derived) != source:
+    if second_pad:
+        derived = apply_second_pad(derived)
+    if remove_overlay(remove_second_pad(derived) if second_pad else derived) != source:
         raise ValueError('Memcard flush overlay does not reverse to the donor input')
     output.mkdir(parents=True, exist_ok=True)
     (output / 'sio2.cpp').write_text(derived, encoding='utf-8', newline='\n')
@@ -131,6 +156,8 @@ def prepare(output, assets_root=None):
         'sio2_sha256': hashlib.sha256(derived.encode('utf-8')).hexdigest(),
         'overlay': 'TASK-025 Part A: atomic card write through memcard_store, exit flush (slice200)',
     }
+    if second_pad:
+        manifest['second_pad'] = 'fork: set_connected() for the second controller port (split screen)'
     (output / 'runtime.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8', newline='\n')
     return derived
 
@@ -139,5 +166,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--assets-root', type=Path)
+    parser.add_argument('--second-pad', action='store_true', help='fork: add set_connected() for the second controller port')
     options = parser.parse_args()
-    prepare(options.output, options.assets_root)
+    prepare(options.output, options.assets_root, second_pad=options.second_pad)

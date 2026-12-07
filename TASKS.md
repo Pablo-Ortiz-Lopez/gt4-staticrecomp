@@ -3430,3 +3430,12 @@ compatibility pin (executable, target, disc, renderer, settings); a disposable d
 an uninterrupted run at the same guest boundary; a coordinated capture boundary (EE, VU and GS workers fenced, GPU work finished,
 in-flight card and disc I/O settled); a CoreGS 2.0 logical state independent of Vulkan handles (the external GS process separate
 or excluded); then the launcher's save and resume flow. Effort is not measured. Starts only on the owner's word after 1.3.0.
+
+## Contributed from a fork: two-player split screen (task number to be assigned by the maintainer)
+
+🧪 Waiting for owner test. docs/fork/SPLIT-SCREEN.md. GT4's own two-player mode (Arcade "2P Battle") with a second
+controller in PS2 port 2: `set_connected()` in the memory card capsule (`prepare_memcard_flush.py --second-pad`; without
+the flag the capsule is the slice200 one), and the game window reads a second controller that is neither player 1's
+nor the wheel's (`GT4_SECOND_PAD=0` leaves port 2 empty). Player 1 always comes first; the keyboard stays player 1's.
+Checks: `test_memcard_flush.py` (the overlay adds only `set_connected()` and reverses exactly); in game (2026-12-06), two
+virtual pads each drive their own car in a 2-player race at 60 FPS.

@@ -47,6 +47,27 @@ class MemcardFlushOverlayTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 flush.prepare(Path(scratch) / 'out', ASSETS_ROOT)
 
+    def test_second_pad_adds_set_connected_and_reverses(self):
+        # Fork (split screen): --second-pad adds only set_connected(); without it the capsule is the slice200 one.
+        both = flush.apply_second_pad(self.derived)
+        self.assertEqual(both.count('void set_connected(int pad, bool connected) {'), 1)
+        self.assertIn('if (pad == 1) g_pads[1].connected = connected;', both)
+        self.assertEqual(flush.remove_second_pad(both), self.derived)
+        self.assertNotIn('set_connected', self.derived)
+
+    def test_second_pad_receipt_names_the_overlay(self):
+        output = ASSETS_ROOT / 'private' / 'fork-second-pad-test-scratch'
+        try:
+            flush.prepare(output, ASSETS_ROOT, second_pad=True)
+            manifest = (output / 'runtime.json').read_text(encoding='utf-8')
+            self.assertIn('"second_pad"', manifest)
+            self.assertIn('set_connected', (output / 'sio2.cpp').read_text(encoding='utf-8'))
+        finally:
+            for path in sorted(output.glob('*'), reverse=True):
+                path.unlink()
+            if output.exists():
+                output.rmdir()
+
     def test_prepare_writes_the_derived_file(self):
         output = ASSETS_ROOT / 'private' / 'slice180-saves-test-scratch'
         try:

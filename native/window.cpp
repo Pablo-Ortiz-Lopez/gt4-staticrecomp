@@ -41,6 +41,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -336,6 +337,67 @@ void apply_pad(const PadState &pad) {
   for (int button = 0; button < 16; ++button)
     ps2::set_pad_pressure(button, pad.pressures[button]);
 }
+
+#ifdef GT4_SECOND_PAD
+} // namespace
+// Fork (split screen): the second controller port of the memcard capsule (scripts/prepare_memcard_flush.py --second-pad).
+namespace ps2::iop::sio2 {
+void set_connected(int pad, bool connected);
+void set_buttons(int pad, std::uint16_t pressed_mask);
+void set_axis(int pad, int axis, std::uint8_t value);
+void set_pressure(int pad, int button, std::uint8_t value);
+std::uint16_t rumble(int pad);
+} // namespace ps2::iop::sio2
+namespace {
+
+// Player 2's controller (run_window owns it). GT4_SECOND_PAD=0 at run time leaves port 2 empty, as before.
+ControllerInput *second_controller = nullptr;
+bool second_port_connected = false;
+
+const bool second_pad_wanted = [] {
+  const char *text = std::getenv("GT4_SECOND_PAD");
+  return text == nullptr || std::strcmp(text, "0") != 0;
+}();
+
+void apply_second_pad(const PadState &pad) {
+  ps2::iop::sio2::set_buttons(1, pad.buttons);
+  for (int axis = 0; axis < 4; ++axis)
+    ps2::iop::sio2::set_axis(1, axis, pad.axes[axis]);
+  for (int button = 0; button < 16; ++button)
+    ps2::iop::sio2::set_pressure(1, button, pad.pressures[button]);
+}
+
+// Port 2 is plugged in while a second controller is open: a controller that is not player 1's (nor the wheel's). Player 1
+// always comes first: while player 1 has no controller, player 2 hands its own back, so a single pad is always player 1's.
+void poll_second_player(bool focused) {
+  if (!second_controller)
+    return;
+  std::vector<std::uint32_t> taken;
+  if (wheel_controller)
+    taken = wheel_controller->owned_device_ids();
+  const std::uint32_t first = controller->open_device();
+  const bool player_one_ready = first != 0 || !taken.empty();
+  PadState pad;
+  if (player_one_ready) {
+    if (first != 0)
+      taken.push_back(first);
+    second_controller->set_excluded_devices(std::move(taken));
+    // The keyboard stays player 1's.
+    pad = second_controller->poll(focused, 0);
+  } else {
+    second_controller->release();
+  }
+  const bool connected = second_controller->open_device() != 0;
+  if (connected != second_port_connected) {
+    std::fprintf(stderr, "[input] controller port 2 %s\n", connected ? "plugged in (player 2)" : "unplugged");
+    second_port_connected = connected;
+  }
+  ps2::iop::sio2::set_connected(1, connected);
+  apply_second_pad(pad);
+  if (focused && connected)
+    second_controller->rumble(ps2::iop::sio2::rumble(1));
+}
+#endif
 
 gt4::pacing::Counters pacing_counters() {
   gt4::pacing::Counters counters;
@@ -705,6 +767,9 @@ void on_vblank() {
       controller->rumble(ps2::pad_rumble());
     if (wheel_controller)
       wheel_controller->rumble(focused, ps2::pad_rumble());
+#ifdef GT4_SECOND_PAD
+    poll_second_player(focused);
+#endif
   }
   if (audio_output) {
     // Paced mode: move ring data to the device without waiting.
@@ -903,6 +968,13 @@ int run_window(const std::function<int()> &emulate) {
   gt4::wheel::WheelInput wheel_input(active_wheel, has_explicit_wheel_file);
   wheel_controller = &wheel_input;
   controller = &input;
+#ifdef GT4_SECOND_PAD
+  // Fork (split screen): player 2 reads a second controller with player 1's mapping.
+  std::optional<ControllerInput> second_input;
+  if (second_pad_wanted)
+    second_input.emplace(active_controls, input_backend, 2);
+  second_controller = second_input ? &*second_input : nullptr;
+#endif
   const auto cleanup = [&]() {
     stop_window_watch();
     input_recorder.finish(input_vblank);
@@ -924,6 +996,11 @@ int run_window(const std::function<int()> &emulate) {
     ps2::g_options.on_vblank = {};
     input.stop();
     wheel_input.stop();
+#ifdef GT4_SECOND_PAD
+    if (second_input)
+      second_input->stop();
+    second_controller = nullptr;
+#endif
     wheel_controller = nullptr;
     controller = nullptr;
     surface_attached = false;
