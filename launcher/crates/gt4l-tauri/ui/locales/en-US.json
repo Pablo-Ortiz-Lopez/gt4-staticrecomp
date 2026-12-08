@@ -803,6 +803,8 @@
   "editor.wipe": "Empty the garage",
   "editor.wipe_text": "Removes every car from the garage. A copy of the save before the change is kept.",
   "editor.confirm": "Continue",
+  "editor.discard_title": "Discard the changes?",
+  "editor.discard_text": "The changes in this section are not saved yet. Going to another section throws them away.",
   "editor.no_current_car": "You are not driving any car: pick one in the game's garage first.",
   "editor.car_note": "The game's own values for the car you are driving. Change them only if you know what they mean.",
   "editor.car_condition": "Condition",

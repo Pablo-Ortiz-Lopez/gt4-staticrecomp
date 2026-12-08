@@ -803,6 +803,8 @@
   "editor.wipe": "Esvaziar a garagem",
   "editor.wipe_text": "Remove todos os carros da garagem. Uma cópia do save anterior é guardada.",
   "editor.confirm": "Continuar",
+  "editor.discard_title": "Descartar as alterações?",
+  "editor.discard_text": "As alterações desta seção ainda não foram salvas. Ir para outra seção as descarta.",
   "editor.no_current_car": "Você não está dirigindo nenhum carro: escolha um na garagem do jogo antes.",
   "editor.car_note": "Os valores do próprio jogo para o carro que você está dirigindo. Mude só se souber o que significam.",
   "editor.car_condition": "Estado",
