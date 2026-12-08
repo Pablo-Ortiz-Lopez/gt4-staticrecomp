@@ -19,7 +19,7 @@
   var REGIONS = ["GT4_US", "GT4_EU", "GT4_JP", "GT4_KR", "GT4O_US", "GT4O_JP"];
   var PICKER_LIMIT = 30;
 
-  var page = { section: "summary", eventsFilter: "", eventsOpen: {}, eventsRaw: false, carSheet: 0, garageFilter: "" };
+  var page = { section: "summary", eventsFilter: "", eventsOpen: {}, eventsRaw: false, carSheet: 0, garageFilter: "", dirty: false };
 
   function call(command, args) {
     return GT4.backend.call(command, args);
@@ -58,8 +58,13 @@
     }));
   }
 
-  function button(label, onClick, extra) {
-    return h("button", { class: "btn small" + (extra ? " " + extra : ""), type: "button", on: { click: onClick } }, label);
+  function button(label, onClick, extra, key) {
+    return h("button", {
+      class: "btn small" + (extra ? " " + extra : ""),
+      type: "button",
+      data: key ? { key: key } : {},
+      on: { click: onClick }
+    }, label);
   }
 
   function sectionHead(text) {
@@ -75,6 +80,29 @@
   function resultText(name) {
     var place = /^_(\d)$/.exec(name);
     return place ? GT4.t("editor.place", { ordinal: GT4.t("editor.ordinal." + place[1]) }) : GT4.t("editor.result." + name);
+  }
+
+  // A part of the editor is drawn again (a section, an event list): the control that had the focus is found again by its
+  // `data-key` and keeps it, and the view keeps its place (owner, 2026-12-08: opening a category lost the focus, so the
+  // next key or pad press started again from the top of the Saves tab and the view jumped there).
+  function scrollerOf(node) {
+    return node.closest ? node.closest(".content") : null;
+  }
+  function keepPlace(anchor, run) {
+    var active = document.activeElement;
+    var key = active && active.getAttribute ? active.getAttribute("data-key") : null;
+    var scroller = scrollerOf(anchor);
+    var top = scroller ? scroller.scrollTop : 0;
+    run();
+    if (scroller && scroller.scrollTop !== top) {
+      scroller.scrollTop = top;
+    }
+    if (key) {
+      var again = document.querySelector('[data-key="' + key.replace(/["\\]/g, "\\$&") + '"]');
+      if (again && again !== document.activeElement) {
+        again.focus({ preventScroll: true });
+      }
+    }
   }
 
   function humanize(name) {
@@ -112,11 +140,23 @@
         type: "button",
         role: "tab",
         "aria-selected": page.section === id ? "true" : "false",
-        data: { focusable: "1" },
+        data: { focusable: "1", key: "nav:" + id },
         on: {
           click: function () {
-            page.section = id;
-            draw(content, view);
+            if (id === page.section) {
+              return;
+            }
+            var go = function () {
+              page.section = id;
+              page.dirty = false;
+              showSection(content, view);
+            };
+            // Changes not saved yet are lost with the section: ask first.
+            if (page.dirty) {
+              confirmThen(GT4.t("editor.discard_title"), GT4.t("editor.discard_text"), true, go);
+            } else {
+              go();
+            }
           }
         }
       }, GT4.t("editor.section." + id));
@@ -125,6 +165,14 @@
 
     var body = h("div", { class: "ed-body" + (view.locked ? " is-locked" : "") });
     content.appendChild(body);
+    // Any edit in the section marks it as having changes to save (search boxes and view toggles are `data-transient`).
+    function markDirty(event) {
+      if (!event.target.closest || !event.target.closest("[data-transient]")) {
+        page.dirty = true;
+      }
+    }
+    body.addEventListener("input", markDirty);
+    body.addEventListener("change", markDirty);
     var ctx = {
       view: view,
       save: view.save,
@@ -142,7 +190,8 @@
         return call("save_editor_apply", { game: view.game, changes: changes }).then(function (next) {
           content.classList.remove("is-busy");
           GT4.ui.toast(GT4.t("editor.saved"));
-          draw(content, next);
+          page.dirty = false;
+          keepPlace(content, function () { draw(content, next); });
           return next;
         }, function (err) {
           content.classList.remove("is-busy");
@@ -172,7 +221,20 @@
         control.disabled = true;
       });
     }
-    content.appendChild(h("p", { class: "note", text: GT4.t("editor.backup_note") }));
+    content.appendChild(h("p", { class: "note ed-backup-note", text: GT4.t("editor.backup_note") }));
+  }
+
+  // Another section: drawn again with the section buttons left where they were on screen (a shorter section would
+  // otherwise pull the view up or down), and the focus on the button that was pressed.
+  function showSection(content, view) {
+    var nav = content.querySelector(".ed-nav");
+    var scroller = scrollerOf(content);
+    var before = nav && scroller ? nav.getBoundingClientRect().top : null;
+    keepPlace(content, function () { draw(content, view); });
+    var after = content.querySelector(".ed-nav");
+    if (before !== null && after) {
+      scroller.scrollTop += after.getBoundingClientRect().top - before;
+    }
   }
 
   /** A save bar: one button that sends what `collect()` returns (null = a value is wrong, already reported). */
@@ -181,6 +243,7 @@
     var saveButton = h("button", {
       class: "btn primary",
       type: "button",
+      data: { key: "save" },
       on: {
         click: function () {
           status.textContent = "";
@@ -343,13 +406,14 @@
     var enums = save.enums;
 
     function stage(index, values) {
+      page.dirty = true;
       pending[index] = Object.assign(pending[index] || {}, values);
       counter.textContent = GT4.t("editor.pending", { n: Object.keys(pending).length });
     }
 
-    var filter = h("input", { class: "ra-input", type: "search", placeholder: GT4.t("editor.filter_events"), value: page.eventsFilter });
+    var filter = h("input", { class: "ra-input", type: "search", placeholder: GT4.t("editor.filter_events"), value: page.eventsFilter, data: { transient: "1", key: "events-filter" } });
     var counter = h("span", { class: "hint-text" });
-    var raw = h("input", { type: "checkbox", class: "ed-check", checked: page.eventsRaw });
+    var raw = h("input", { type: "checkbox", class: "ed-check", checked: page.eventsRaw, data: { transient: "1", key: "events-raw" } });
     raw.addEventListener("change", function () {
       page.eventsRaw = raw.checked;
       refresh();
@@ -377,6 +441,7 @@
           return { value: name, text: label(name) };
         }), current[fieldName]);
         select.setAttribute("aria-label", GT4.t("editor.event_field." + fieldName));
+        select.setAttribute("data-key", "event:" + event.index + ":" + fieldName);
         select.addEventListener("change", function () {
           var change = {};
           change[fieldName] = select.value;
@@ -387,6 +452,7 @@
       var score = numberInput(current.score, 0, 255);
       score.classList.add("ed-small");
       score.setAttribute("aria-label", GT4.t("editor.event_field.score"));
+      score.setAttribute("data-key", "event:" + event.index + ":score");
       score.addEventListener("change", function () {
         var n = whole(score.value, 0, 255);
         if (n !== null) stage(event.index, { score: n });
@@ -407,6 +473,7 @@
           return { value: value, text: simpleText(kind, value) };
         }), shown);
         result.setAttribute("aria-label", GT4.t("editor.col.result"));
+        result.setAttribute("data-key", "event:" + event.index + ":simple");
         result.addEventListener("change", function () {
           stage(event.index, simpleChange(kind, result.value));
         });
@@ -460,6 +527,7 @@
               class: "ed-disclosure",
               type: "button",
               "aria-expanded": open ? "true" : "false",
+              data: { key: "category:" + category.name },
               on: {
                 click: function () {
                   page.eventsOpen[category.name] = !open;
@@ -470,9 +538,9 @@
             h("span", { class: "hint-text", text: GT4.t("editor.done_of", { done: done, total: category.events.length }) })
           ]),
           h("div", { class: "ctl buttons" }, [
-            button(GT4.t("editor.action." + completeAction), function () { stageAll(completeAction); }),
-            button(GT4.t("editor.action.reset"), function () { stageAll("reset"); }),
-            button(GT4.t("editor.action.reset_keep_points"), function () { stageAll("reset_keep_points"); })
+            button(GT4.t("editor.action." + completeAction), function () { stageAll(completeAction); }, "", "category:" + category.name + ":complete"),
+            button(GT4.t("editor.action.reset"), function () { stageAll("reset"); }, "", "category:" + category.name + ":reset"),
+            button(GT4.t("editor.action.reset_keep_points"), function () { stageAll("reset_keep_points"); }, "", "category:" + category.name + ":reset_keep_points")
           ])
         ])
       ]);
@@ -486,15 +554,17 @@
     }
 
     function refresh() {
-      GT4.ui.clear(list);
-      var text = page.eventsFilter.toLowerCase();
-      save.events.filter(function (category) {
-        return category.events.length && (!text || category.name.toLowerCase().indexOf(text) >= 0 ||
-          category.events.some(function (e) {
-            return e.label.toLowerCase().indexOf(text) >= 0 || String(e.course || "").toLowerCase().indexOf(text) >= 0;
-          }));
-      }).forEach(function (category) {
-        list.appendChild(categoryNode(category));
+      keepPlace(list, function () {
+        GT4.ui.clear(list);
+        var text = page.eventsFilter.toLowerCase();
+        save.events.filter(function (category) {
+          return category.events.length && (!text || category.name.toLowerCase().indexOf(text) >= 0 ||
+            category.events.some(function (e) {
+              return e.label.toLowerCase().indexOf(text) >= 0 || String(e.course || "").toLowerCase().indexOf(text) >= 0;
+            }));
+        }).forEach(function (category) {
+          list.appendChild(categoryNode(category));
+        });
       });
     }
     filter.addEventListener("input", function () {
@@ -549,7 +619,7 @@
     }
 
     body.appendChild(sectionHead(GT4.t("editor.add_car")));
-    var search = h("input", { class: "ra-input", type: "search", placeholder: GT4.t("editor.filter_cars"), value: page.garageFilter });
+    var search = h("input", { class: "ra-input", type: "search", placeholder: GT4.t("editor.filter_cars"), value: page.garageFilter, data: { transient: "1", key: "garage-filter" } });
     var results = h("div", { class: "ed-list" });
     var full = garage.count >= garage.max;
     body.appendChild(h("div", { class: "ed-toolbar" }, [search]));
@@ -572,6 +642,7 @@
           return { value: String(i), text: v.name || GT4.t("editor.color_n", { n: i + 1 }) };
         }), "0");
         variation.setAttribute("aria-label", GT4.t("editor.color"));
+        variation.setAttribute("data-transient", "1");
         variation.addEventListener("change", function () {
           dot.style.background = variations[Number(variation.value)].color || "";
         });
@@ -732,11 +803,12 @@
       });
     }
     body.appendChild(h("p", { class: "note", text: GT4.t("editor.presents_note") }));
+    list(GT4.t("editor.present_cars"), presents.cars, true);
+    list(GT4.t("editor.present_courses"), presents.courses, false);
+    // The save bar after the lists, so it stays at the foot of the view while they scroll (`.ed-savebar`).
     body.appendChild(saveBar(ctx, function () {
       return Object.keys(pending).length ? { presents: pending } : {};
     }));
-    list(GT4.t("editor.present_cars"), presents.cars, true);
-    list(GT4.t("editor.present_courses"), presents.courses, false);
   }
 
   /* Used car dealership. ------------------------------------------------------------------------------------- */
@@ -749,7 +821,7 @@
     body.appendChild(sectionHead(GT4.t("editor.section.used")));
     body.appendChild(h("p", { class: "note", text: GT4.t("editor.used_note") }));
     body.appendChild(h("div", { class: "ra-form" }, [field(GT4.t("editor.used_week", { max: used.weeks - 1 }), week)]));
-    body.appendChild(saveBar(ctx, function (status) {
+    var bar = saveBar(ctx, function (status) {
       var changes = {};
       var w = whole(week.value, 0, used.weeks - 1);
       if (w === null) {
@@ -759,7 +831,7 @@
       if (w !== used.week) changes.week = w;
       if (Object.keys(pending).length) changes.soldout = pending;
       return Object.keys(changes).length ? { used_car: changes } : {};
-    }));
+    });
     [["eighties", "editor.used_80s"], ["early_nineties", "editor.used_early_90s"], ["late_nineties", "editor.used_late_90s"]].forEach(function (group) {
       var cars = used[group[0]] || [];
       if (!cars.length) return;
@@ -770,6 +842,7 @@
         }));
       });
     });
+    body.appendChild(bar);
   }
 
   /* Options: the editor's Option tab (property grid). --------------------------------------------------------- */
@@ -801,13 +874,12 @@
       }
       return Object.keys(changes).length ? { options: changes } : {};
     });
-    body.appendChild(bar);
     options.forEach(function (option) {
       var input;
       if (option.kind === "bool") {
         input = selectInput([{ value: "false", text: GT4.t("settings.off") }, { value: "true", text: GT4.t("settings.on") }], String(option.value));
       } else if (option.kind === "enum") {
-        input = selectInput(option.choices.map(function (c) { return { value: c, text: c }; }), option.value);
+        input = selectInput(option.choices.map(function (c) { return { value: c, text: String(c).replace(/^_/, "") }; }), option.value);
       } else {
         input = numberInput(option.value, -2147483648, 2147483647);
       }
@@ -817,6 +889,7 @@
         h("div", { class: "ctl" }, [input])
       ]));
     });
+    body.appendChild(bar);
   }
 
   /* Region: the editor's "Save to another region". ------------------------------------------------------------ */
