@@ -617,13 +617,27 @@ pub fn play(app: AppHandle, shared: State<'_, Shared>) -> Result<(), String> {
     lock(&shared).write_standalone_files(&settings);
     let card = dirs.runtime_card();
     saves::prepare_card(lock(&shared).library_of(game), &card, language)?;
-    let (textures, textures_note) = lock(&shared).texture_location();
+    let (mut textures, textures_note) = lock(&shared).texture_location();
     if let Some(note) = &textures_note {
         state::log_warn(&dirs, note);
     }
     // TASK-157: a folder the player chose is read in place, never created or written to.
     if !textures.custom {
         paths::ensure_texture_folders(&textures.folder).map_err(|error| format!("texture folder: {error}"))?;
+    }
+    // Tourist Trophy matches some GT4 pack textures it draws another way (the Laguna Seca sky shows a straight cut):
+    // it reads a view of the folder without them. Any problem leaves the folder as it is.
+    if game.id == games::TT.id && settings.gs_value("texture_load") == "true" {
+        use gt4l_core::texture_view::{self, ViewOutcome};
+        let view = dirs.game_root().join(texture_view::VIEW_FOLDER_NAME);
+        match texture_view::build_view(&textures.folder, &view, texture_view::TOURIST_TROPHY_LEFT_OUT) {
+            Ok(ViewOutcome::Built { folder, left_out }) => {
+                state::log(&dirs, &format!("textures: Tourist Trophy reads {} ({} pack file(s) left out)", folder.display(), left_out.len()));
+                textures.folder = folder;
+            }
+            Ok(ViewOutcome::NotNeeded) => {}
+            Err(error) => state::log_warn(&dirs, &format!("textures: no view for Tourist Trophy ({error}); reading the folder as it is")),
+        }
     }
     let running = game::start(&dirs, &executable, &elf, &disc, &settings, pcsx2.as_ref(), display.as_ref(), &textures, &extra)?;
     let start_unix = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);

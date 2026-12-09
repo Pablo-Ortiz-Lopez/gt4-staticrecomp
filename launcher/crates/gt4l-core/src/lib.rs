@@ -29,6 +29,7 @@ pub mod retroachievements;
 pub mod secret;
 pub mod settings;
 pub mod system_check;
+pub mod texture_view;
 pub mod textures;
 pub mod update;
 pub mod version;
