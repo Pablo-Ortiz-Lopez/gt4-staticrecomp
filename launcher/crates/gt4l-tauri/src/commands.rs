@@ -468,10 +468,12 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         // the disc through their own overlay. Without a usable source Play goes on without them and the log says why.
         // The PAL opening (from a converted PAL disc) and the PAL music (from a PAL disc), one option (`pal_extras`,
         // for both games), come through the same overlay.
+        // Tourist Trophy has no course movies, PAL opening or PAL music to receive: only Spec II takes this overlay.
+        let spec2 = game.id == games::SPEC2.id;
         let wants = gt4l_disc::spec2_movies::Wants {
-            courses: state.config.settings.is_on("spec2_course_movies"),
-            intro: state.config.settings.is_on("pal_extras"),
-            music: state.config.settings.is_on("pal_extras"),
+            courses: spec2 && state.config.settings.is_on("spec2_course_movies"),
+            intro: spec2 && state.config.settings.is_on("pal_extras"),
+            music: spec2 && state.config.settings.is_on("pal_extras"),
         };
         if wants.courses || wants.intro || wants.music {
             let sources = overlay_sources(&state, true);
@@ -492,7 +494,8 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
     // Fork (online): LAN races (`gt4l_core::lan`): the adaptor, the PCs of the tailnet and, on a card without one, the
     // ready-made "GT4Recomp LAN" network configuration. Spec II also gets its hidden LAN menus laid over the player's disc
     // (without the overlay they stay hidden, so Play stops with the reason); GT4 shows Multi-LAN Race itself.
-    if state.config.settings.is_on(gt4l_core::lan::SETTING) {
+    // Tourist Trophy has no network code: no LAN overlay, card network configuration or peers for it.
+    if game.id != games::TT.id && state.config.settings.is_on(gt4l_core::lan::SETTING) {
         let overlay = if game.id == games::SPEC2.id {
             Some(
                 gt4l_disc::spec2_lan::ensure_overlay(&disc, &dirs.prepared())
