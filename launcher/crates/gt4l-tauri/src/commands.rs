@@ -495,8 +495,10 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
     // Fork (online): LAN races (`gt4l_core::lan`): the adaptor, the PCs of the tailnet and, on a card without one, the
     // ready-made "GT4Recomp LAN" network configuration. Spec II also gets its hidden LAN menus laid over the player's disc
     // (without the overlay they stay hidden, so Play stops with the reason); GT4 shows Multi-LAN Race itself.
-    // Tourist Trophy has no network code: no LAN overlay, card network configuration or peers for it.
-    if game.id != games::TT.id && state.config.settings.is_on(gt4l_core::lan::SETTING) {
+    // Only the two games with network code: another target (Tourist Trophy has none) gets no LAN overlay, card network
+    // configuration or peers.
+    let has_network = game.id == games::GT4.id || game.id == games::SPEC2.id;
+    if has_network && state.config.settings.is_on(gt4l_core::lan::SETTING) {
         let overlay = if game.id == games::SPEC2.id {
             Some(
                 gt4l_disc::spec2_lan::ensure_overlay(&disc, &dirs.prepared())
