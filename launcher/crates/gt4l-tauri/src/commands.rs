@@ -468,7 +468,8 @@ pub fn prepare_play(shared: &Shared, program_dir: &Path) -> Result<PlayInputs, S
         // the disc through their own overlay. Without a usable source Play goes on without them and the log says why.
         // The PAL opening (from a converted PAL disc) and the PAL music (from a PAL disc), one option (`pal_extras`,
         // for both games), come through the same overlay.
-        // Tourist Trophy has no course movies, PAL opening or PAL music to receive: only Spec II takes this overlay.
+        // Only Spec II takes this overlay: another game of this branch (a later target) has no course movies, PAL opening
+        // or PAL music of Spec II to receive.
         let spec2 = game.id == games::SPEC2.id;
         let wants = gt4l_disc::spec2_movies::Wants {
             courses: spec2 && state.config.settings.is_on("spec2_course_movies"),
